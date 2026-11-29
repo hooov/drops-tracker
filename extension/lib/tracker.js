@@ -957,6 +957,7 @@ function forgetAccount(s) {
   // They may own less: nothing is "not owned" until their own list is read.
   if (s.rewards) s.rewards.wholeAt = null;
   s.rewardSeen = null; // Their progress, too.
+  s.subSeen = null; // And which sub badges they are done with.
   // What is only known from one poll to the next, so never from one account to another (replayed
   // 2026-11-24): a drop or badge of the last one's, in no list of theirs, read as having just left
   // ("Drop likely earned"); a campaign they finished long ago as finished now; a badge they have more
@@ -1010,6 +1011,9 @@ export function update(prev, obs, now) {
   // asked while no channel is live, and today's window being done and the days granted stay true.
   // Tracking never reads it. Bound: one answer (MAX_REWARD_GROUPS), replaced by the next good one.
   if (Array.isArray(obs.rewardGroups)) s.rewardSeen = { at: now, groups: obs.rewardGroups };
+  // Its sub groups, for the Sub badges list only (badges.js subBadges), kept the same way.
+  // Bound: MAX_REWARD_GROUPS (parseSubProgress), replaced by the next good answer.
+  if (Array.isArray(obs.subProgress)) s.subSeen = { at: now, groups: obs.subProgress };
   s.rewardCheck = obs.rewardGroups === undefined ? (prev?.rewardCheck ?? null)
     : { at: now, ok: Array.isArray(obs.rewardGroups), groups: Array.isArray(obs.rewardGroups) ? obs.rewardGroups.length : null };
   const inventoryIds0 = new Set(obs.campaigns.map((c) => c.id));

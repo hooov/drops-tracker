@@ -1,4 +1,4 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, loginPrint, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
@@ -227,7 +227,9 @@ async function observe(prev) {
       session: snap.session,
       sessions: snap.sessions,
       rewardGroups: snap.rewardGroups,
+      subProgress: snap.subProgress,
       seenBadges: snap.seenBadges,
+      seenSubBadges: snap.seenSubBadges,
       dayRewards: Array.isArray(dayRewards) ? dayRewards : [],
       claimedGroups: Array.isArray(claimedGroups) ? claimedGroups : [],
       streams: relevant.map((t) => ({ ...t, channel: t.login ? snap.channels[t.login] : null })),
@@ -385,6 +387,9 @@ async function pollOnce() {
   if (obs.loginPrint) await chrome.storage.session.set({ loginPrint: obs.loginPrint }).catch(() => {});
   await recordMinute(prev, obs, next, now).catch(() => {});
   await rememberBadges(obs, now).catch(() => {});
+  // Another account, or none: the last one's done sub badges must not hide this one's.
+  const forget = obs.accountChanged || (next.verdict.code === 'signed_out' && prev?.verdict?.code !== 'signed_out');
+  await rememberSubs(obs.seenSubBadges, null, forget).catch(() => {});
   // Claim reminders off: no claim notification, no CLM. Claims are still marked as notified, so
   // switching it back on later does not bring a burst of old ones.
   const prefs = normalize((await chrome.storage.local.get('settings')).settings);
@@ -455,6 +460,13 @@ let dayRewardWrites = Promise.resolve();
 function acceptDayRewards(item) {
   const parsed = parseDayRewards(item);
   const claims = parseClaimedGroups(item);
+  let subs = null;
+  try {
+    subs = parsePageSubBadges(item, Date.now());
+  } catch {
+    // A shape never seen must not cost the day rewards.
+  }
+  if (subs?.badges.length || subs?.listed.length) rememberSubs(subs.badges, subs, false).catch(() => {});
   if (!parsed?.length && !claims?.listed.length) return Promise.resolve(false);
   dayRewardWrites = dayRewardWrites.then(async () => {
     const stored = await chrome.storage.local.get(['dayRewards', 'claimedGroups']);
@@ -464,6 +476,28 @@ function acceptDayRewards(item) {
     });
   }).catch(() => {});
   return dayRewardWrites.then(() => true);
+}
+
+/**
+ * Sub badges seen (from a poll or the channel page's answer, storage seenSubBadges) and which ones
+ * this account is done with (the page's answer only, storage subClaimed). Written only on a change,
+ * in the same queue as the day rewards, so a poll and a page answering at once cannot drop each
+ * other's. forget: another account, or none, so subClaimed goes. Bounds: MAX_SEEN_SUBS (mergeSubBadges),
+ * MAX_CLAIMED_GROUPS (mergeClaimedGroups).
+ */
+function rememberSubs(fresh, claims, forget) {
+  dayRewardWrites = dayRewardWrites.then(async () => {
+    const now = Date.now();
+    const stored = await chrome.storage.local.get(['seenSubBadges', 'subClaimed']);
+    const seen = mergeSubBadges(stored.seenSubBadges, fresh, now);
+    const was = Array.isArray(stored.seenSubBadges) ? stored.seenSubBadges : null;
+    const out = {};
+    if (!(was && seen.length === was.length && seen.every((x, i) => x === was[i])) && (seen.length || was)) out.seenSubBadges = seen;
+    if (claims?.listed.length) out.subClaimed = mergeClaimedGroups(forget ? [] : stored.subClaimed, claims, now);
+    if (Object.keys(out).length) await chrome.storage.local.set(out);
+    if (forget && !claims && stored.subClaimed !== undefined) await chrome.storage.local.remove('subClaimed');
+  }).catch(() => {});
+  return dayRewardWrites;
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

@@ -306,6 +306,53 @@ export function closeFirst(rows, state) {
   return `Close ${stream.displayName || stream.login} first: Twitch counts one channel at a time.`;
 }
 
+/** What a sub badge asks for. Twitch counts a gifted sub the same as a bought one. */
+export const subNeed = (n) => `Subscribe or gift ${n === 1 ? 'a sub' : `${n} subs`}`;
+
+const LOGIN = /^[a-z0-9_]{2,25}$/;
+
+/**
+ * The Sub badges list: badges that need bought or gifted subs, seen on opened channels (seen:
+ * storage seenSubBadges). Listed only, never tracked: no progress, since whether Twitch reports a sub
+ * count is not known. Left out: ended, earned or earned for now (claimed: storage subClaimed, from the
+ * channel page; state.subSeen, from the reward inventory), and owned (a BADGE in the owned list).
+ * Anything unknown stays listed. open: an open live channel that runs the campaign, the only place a
+ * channel is known from, since none is stored. Channel badges first, then fewest subs, then soonest end.
+ */
+export function subBadges({ state, seen, claimed }, now) {
+  const done = new Set(objects(claimed).filter((x) => now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`));
+  for (const g of objects(state?.subSeen?.groups)) {
+    if (['CLAIMED', 'CLAIMABLE'].includes(g.status) || now < g.nextEligibleAt) done.add(`${g.campaignId}/${g.id}`);
+  }
+  const live = objects(state?.streams).filter((s) => typeof s.login === 'string' && LOGIN.test(s.login) && !['offline', 'unknown'].includes(s.channelState));
+  const runs = (s, id) => (s.campaignIds || []).includes(id) || objects(s.badges).some((b) => b.id === id);
+  const out = [];
+  const keys = new Set();
+  for (const b of objects(seen)) {
+    const key = `${b.campaignId}/${b.id}`;
+    if (!b.id || !b.campaignId || !b.name || !(b.subs > 0) || keys.has(key)) continue;
+    keys.add(key);
+    if (!(now < b.endAt) || done.has(key)) continue;
+    const ids = Array.isArray(b.rewardIds) ? b.rewardIds : [];
+    if (ids.length && ids.every((id) => rewardOwned(state, id, now) === true)) continue;
+    const ch = live.find((s) => runs(s, b.campaignId));
+    out.push({
+      id: key,
+      name: b.name,
+      art: (Array.isArray(b.art) ? b.art : []).map(httpsOr).filter(Boolean),
+      scope: b.scope === 'channel' ? 'Channel' : 'Sitewide',
+      campaign: b.campaign && b.campaign !== b.name ? b.campaign : '',
+      need: subNeed(b.subs),
+      subs: b.subs,
+      endAt: b.endAt,
+      open: ch ? { name: ch.displayName || ch.login, href: `https://www.twitch.tv/${ch.login}` } : null,
+    });
+  }
+  return out
+    .sort((a, b) => Number(b.scope === 'Channel') - Number(a.scope === 'Channel') || a.subs - b.subs || byEnd(a, b))
+    .map(({ subs, endAt, ...shown }) => shown);
+}
+
 /** Why the saved list could not be loaded, worded for this tab, which has its own button. */
 export function badgesListError(error) {
   if (!error) return '';

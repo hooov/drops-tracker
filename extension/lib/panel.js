@@ -3,7 +3,7 @@
 import { INTERVALS, normalize, autoReloadNote } from './settings.js';
 import { STALE_MS, channelDrops, leftCards, waitingText } from './chip.js';
 import { CAMPAIGNS_PAGE, directoryRows, directoryError, span, day, countdown } from './directory.js';
-import { badgeSections, unearnedBadges, closeFirst, badgesListError } from './badges.js';
+import { badgeSections, unearnedBadges, closeFirst, badgesListError, subBadges } from './badges.js';
 import { compareMinutes, timelineCells } from './minutelog.js';
 import { debugRows, debugStreams, debugBundle } from './debug.js';
 import { STALL_CAUSES, PLAYER_STATES, CHANNEL_STATES, verdictTone, canEarn, RATE_MIN_MINUTES } from './states.js';
@@ -75,6 +75,12 @@ const TEMPLATE = `
         <p id="unearned-close" class="sub" hidden></p>
         <div id="unearned-list" class="dir-list" tabindex="-1" hidden></div>
         <p id="unearned-none" class="sub dir-empty" hidden></p>
+      </div>
+      <div id="subs" class="section" hidden>
+        <p class="strong label">Sub badges</p>
+        <p class="sub">Subscribe or gift to earn</p>
+        <div id="sub-list" class="sub-list"></div>
+        <p id="subs-none" class="sub dir-empty" hidden>None left among the badges seen so far.</p>
       </div>
     </div>
     <div id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -393,10 +399,16 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   const badgesShown = () => !$('view-badges').hidden;
   let seenBadges = []; // Storage seenBadges and claimedGroups, with their bounds (twitch.js).
   let claimedGroups = [];
+  let seenSubs = []; // Storage seenSubBadges and subClaimed, with their bounds (twitch.js).
+  let subClaimed = [];
   const openUnearned = new Set(); // Rows left open. Bound: the rows drawn (renderUnearned).
   const keepBadges = (seen, claimed) => {
     seenBadges = Array.isArray(seen) ? seen : [];
     claimedGroups = Array.isArray(claimed) ? claimed : [];
+  };
+  const keepSubs = (seen, claimed) => {
+    seenSubs = Array.isArray(seen) ? seen : [];
+    subClaimed = Array.isArray(claimed) ? claimed : [];
   };
   const redrawBadges = () => { if (badgesShown() && lastState) renderBadges(lastState, Date.now()); };
 
@@ -494,9 +506,10 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     $('foot-link').href = all ? CAMPAIGNS_PAGE : 'https://www.twitch.tv/drops/inventory';
     if (name === 'badges') {
       redrawBadges();
-      chrome.storage.local.get(['directory', 'seenBadges', 'claimedGroups']).then((r) => {
+      chrome.storage.local.get(['directory', 'seenBadges', 'claimedGroups', 'seenSubBadges', 'subClaimed']).then((r) => {
         directory = r.directory ?? directory;
         keepBadges(r.seenBadges, r.claimedGroups);
+        keepSubs(r.seenSubBadges, r.subClaimed);
         redrawBadges();
       }).catch(() => {}); // The extension was reloaded under this panel: what is drawn stays.
     }
@@ -540,11 +553,17 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         changes.claimedGroups ? changes.claimedGroups.newValue : claimedGroups,
       );
     }
+    if (changes.seenSubBadges || changes.subClaimed) {
+      keepSubs(
+        changes.seenSubBadges ? changes.seenSubBadges.newValue : seenSubs,
+        changes.subClaimed ? changes.subClaimed.newValue : subClaimed,
+      );
+    }
     if (changes.directory?.newValue) {
       directory = changes.directory.newValue;
       if (allShown()) renderDirectory(Date.now());
     }
-    if (changes.seenBadges || changes.claimedGroups || changes.directory) redrawBadges();
+    if (changes.seenBadges || changes.claimedGroups || changes.directory || changes.seenSubBadges || changes.subClaimed) redrawBadges();
   };
   chrome.storage.onChanged.addListener(onDirectory);
 
@@ -713,9 +732,60 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     }
   }
 
+  // Sub badges: listed only, no toggle and no bar, since watching never earns them. Earned ones
+  // never reach the list (badges.js subBadges). Hidden until a channel has shown one.
+  function renderSubs(state, now) {
+    const rows = subBadges({ state, seen: seenSubs, claimed: subClaimed }, now);
+    $('subs').hidden = !seenSubs.length;
+    $('subs-none').hidden = rows.length > 0;
+    const list = $('sub-list');
+    list.hidden = !rows.length;
+    setList(list, JSON.stringify(rows), () => rows.map((r) => {
+      const card = el('div', 'card sub-card');
+      card.dataset.id = r.id;
+      const top = el('div', 'card-top');
+      const art = el('div', 'art');
+      if (r.art[0]) {
+        const img = el('img');
+        img.src = r.art[0];
+        img.alt = '';
+        img.addEventListener('error', () => img.remove());
+        art.append(img);
+      }
+      const text = el('div', 'card-text');
+      const line = el('p', 'sub ellipsis');
+      line.append(el('span', 'strong', r.scope), r.campaign ? ` · ${r.campaign}` : '');
+      line.title = r.scope === 'Channel' ? "Shows only in that channel's chat" : 'Shows in every chat on Twitch';
+      text.append(el('p', 'strong ellipsis', r.name), line);
+      if (r.art.length > 1) {
+        const pool = el('div', 'pool');
+        for (const src of r.art) {
+          const img = el('img');
+          img.src = src;
+          img.alt = '';
+          img.addEventListener('error', () => img.remove());
+          pool.append(img);
+        }
+        text.append(pool);
+      }
+      top.append(art, text);
+      if (r.open) {
+        const a = el('a', 'link open', 'Open');
+        a.href = r.open.href;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        a.title = `Open ${r.open.name} to subscribe or gift`;
+        top.append(a);
+      }
+      card.append(top, el('p', 'sub need', r.need));
+      return card;
+    }));
+  }
+
   function renderBadges(state, now) {
     const sections = badgeSections(state.streams, channelLogin?.() ?? null, now, state.unplacedBadges);
     renderUnearned(state, now);
+    renderSubs(state, now);
     setList($('badge-channels'), JSON.stringify(sections), () => sections.map((sec) => {
       const box = el('div', 'section');
       if (sec.title) box.append(el('p', 'strong label', sec.title));

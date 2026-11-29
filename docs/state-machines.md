@@ -23,6 +23,7 @@ Measured Twitch behaviour behind the rules is in [twitch-drops-facts.md](twitch-
 | Auto-reload reloads too often, never, or its note is wrong | [Auto-reload](#7-auto-reload) |
 | All Drops empty, stuck loading, or a tab flashes up | [All Drops list](#8-all-drops-list) |
 | A badge you own under "Badges not earned yet", one missing from it, "Cannot tell if earned", the wrong "Next" or watch time, or "Cannot finish before it ends" | [Badges not earned yet](#11-badges-not-earned-yet) |
+| A sub badge you have under "Sub badges", one missing from it (GTAVI's sub chests), or no Open link | [Sub badges](#12-sub-badges) |
 | PersistedQueryNotFound, or tracking stops after a Twitch deploy | [Query hashes](#9-query-hashes) |
 | Minute strip or "N of the last N counted" looks wrong | [Minutes and rate](#10-minutes-and-rate) |
 | A channel just opened shows nothing, another channel's drops, or another tab's "Not counting yet" | [Verdict](#1-verdict) (which tab), [Minutes and rate](#10-minutes-and-rate) (polls) |
@@ -302,6 +303,27 @@ picks; an account that owns nothing may be answered `null` (not captured), which
 badge that needs more than its own minutes (GTAVI's Golden Iguana: all 12 rewards) can be Next while
 only its sub rewards are left, when nothing says its days are finished. Granted days part-way through a
 campaign like Evolutions are read as Twitch's client reads them, not captured.
+
+## 12. Sub badges
+Badges that need bought or gifted subs (a reward group with `requirementType: SUB` and a badge
+reward: a BADGE, or a POOL whose pool holds only badges). Listed only, below "Badges not earned yet":
+no toggle, no bar, no "1 of 3", since whether Twitch reports a sub count is not known. Rows are worked
+out when drawn (`subBadges()` in badges.js), never stored, from storage `seenSubBadges` (names, art,
+sub count, dates, IDs; no channel and no progress; at most `MAX_SEEN_SUBS`, dropped when the campaign
+ends, never for being absent). Two writers, one queue (`rememberSubs()` in background.js):
+- each poll, from ChannelDropsCampaigns (`parseSubBadges()`): a channel's own sub badge and game ones
+  given as a BADGE. A POOL comes without its pool there, so GTAVI's sub badge chests cannot be told from
+  its sub emote chests and are not added;
+- the channel page's DropChannelCampaignsProgress answer (`parsePageSubBadges()`), which has the pools.
+
+A row is left out when its campaign has ended, its BADGE is in the owned list, or this account is done
+with it: storage `subClaimed` (the page's answer: CLAIMED or CLAIMABLE, or `nextEligibleAt` ahead, kept
+until then; a later answer takes a flag back, and another account or a sign-out removes the key) or
+`state.subSeen` (the reward inventory's sub groups, same rule, forgotten with the account). Anything
+unknown keeps it listed. Order: channel badges first, then fewest subs, then soonest end. Open goes to
+an open, live channel whose lists carry the campaign, the only channel known, since none is stored;
+with none, no link. The section is hidden until a badge has been seen, and says "None left among the
+badges seen so far." when all are gone.
 
 ## Known rough edges (not bugs today, worth knowing before changing nearby code)
 - Three notions of "out of date": the chip's own (`STALE_MS`, "Drops ?"), the panel's (shown as a
