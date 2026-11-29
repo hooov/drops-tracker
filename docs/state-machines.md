@@ -321,14 +321,22 @@ ends, never for being absent). Two writers, one queue (`rememberSubs()` in backg
 - the channel page's DropChannelCampaignsProgress answer (`parsePageSubBadges()`), which has the pools:
   the only source of GTAVI's chests, so the section stays hidden until a GTAVI channel page is opened.
 
+The global ones also come from the saved sitewide list (storage `directory`, `subDrops` per campaign:
+drop ID and sub count, at most `MAX_SUB_DROPS`), with no channel opened: `globalSubDrops()` in badges.js,
+owner "Twitch Gaming" only (hovjsyy, 2026-11-29; a heuristic, since that list names no reward, so a
+Twitch Gaming sub emote would show too). That list has no badge name or art, so the card shows the
+campaign, its game and the game's box art. A drop's ID is its reward group's ID, so once a channel shows
+the badge (same campaign/group key) the seen entry replaces that row with the badge's name and art. The
+section shows when either source has one.
+
 A row is left out when its campaign has ended, its BADGE is in the owned list, or this account is done
 with it: storage `subClaimed` (the page's answer: CLAIMED or CLAIMABLE, or `nextEligibleAt` ahead, kept
 until then; a later answer takes a flag back, and another account or a sign-out removes the key) or
 `state.subSeen` (the reward inventory's sub groups, same rule, forgotten with the account). Anything
 unknown keeps it listed. Order: fewest subs, then soonest end. Open goes to
 an open, live channel whose lists carry the campaign, the only channel known, since none is stored;
-with none, no link. The section is hidden until a badge has been seen, and says "None left among the
-badges seen so far." when all are gone.
+with none, no link. The section is hidden until a badge has been seen or the sitewide list has a global
+one, and says "None left among the badges seen so far." when all are gone.
 
 ## Known rough edges (not bugs today, worth knowing before changing nearby code)
 - Three notions of "out of date": the chip's own (`STALE_MS`, "Drops ?"), the panel's (shown as a

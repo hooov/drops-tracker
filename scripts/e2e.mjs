@@ -1433,9 +1433,38 @@ try {
   const pageSubs = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges.filter((b) => b.campaignId === 'e2e-gta'));
   assert.deepEqual(pageSubs.map((b) => [b.id, b.name, b.subs, b.art.length]), [['e2e-sub1', 'GTA Sub 1 Badge', 1, 3], ['e2e-sub2', 'GTA Sub 2 Badge', 2, 3]]);
   assert.equal(JSON.stringify(pageSubs).includes('IN_PROGRESS'), false, 'no progress kept with the badges');
+  // The global sub badges from the saved sitewide list, with no channel opened: Twitch Gaming's sub
+  // drops as in hovjsyy's list on 2026-11-29, read by the real parser. Riot's sub drop is another
+  // owner's, so it is left out.
+  const subNow = await popup.evaluate(() => Date.now());
+  const subIn = (d) => new Date(subNow + d * 86400000).toISOString();
+  const subCampaign = (id, name, game, owner, end, drops) => ({
+    ...structuredClone(dashboard.data.currentUser.dropCampaigns[0]),
+    id, name, startAt: subIn(-1), endAt: subIn(end), status: 'ACTIVE',
+    game: { boxArtURL: `https://static-cdn.jtvnw.net/ttv-boxart/${id}-120x160.jpg`, displayName: game, id },
+    owner: { name: owner },
+    timeBasedDrops: drops.map(([dropId, subs, minutes = 0]) => ({ id: dropId, requiredMinutesWatched: minutes, requiredSubs: subs, requiredTurboSubs: 0 })),
+  });
+  const sitewideSubs = { data: { currentUser: { id: '0', login: 'fixture', dropCampaigns: [
+    subCampaign('e2e-osrs', 'OSRS Hardcore Worlds', 'Old School RuneScape', 'Twitch Gaming', 1.5, [['e2e-plush', 1]]),
+    subCampaign('e2e-osrs-watch', 'OSRS Hardcore Worlds', 'Old School RuneScape', 'Twitch Gaming', 1.5, [['e2e-bones', 0, 60]]),
+    subCampaign('e2e-doom', 'DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Twitch Gaming', 12, [['e2e-doom1', 1]]),
+    subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
+  ] }, rewardCampaignsAvailableToUser: [] } };
+  await popup.evaluate(async (item) => {
+    const { parseDirectory } = await import(chrome.runtime.getURL('lib/twitch.js'));
+    const now = Date.now();
+    await chrome.storage.local.set({ directory: { ...parseDirectory(item, now), at: now, triedAt: now, error: null } });
+  }, sitewideSubs);
   const tabBefore = await popup.$eval('.tabs [aria-selected="true"]', (t) => t.id);
   await popup.click('#tab-badges');
   await popup.waitForFunction(() => /GTA Sub 2 Badge/.test(document.getElementById('sub-list').textContent));
+  await popup.waitForFunction(() => /OSRS Hardcore Worlds/.test(document.getElementById('sub-list').textContent));
+  const globalRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => [...c.querySelectorAll('p')].map((p) => p.textContent)).filter((t) => t[1] !== 'GTAVI Launch Celebration'));
+  assert.deepEqual(globalRows, [
+    ['OSRS Hardcore Worlds', 'Old School RuneScape', 'Subscribe or gift a sub'],
+    ['DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Subscribe or gift a sub'],
+  ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s and the watch drop left out');
   const subRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => ({ text: [...c.querySelectorAll('p')].map((p) => p.textContent), pool: c.querySelectorAll('.pool img').length, open: !!c.querySelector('.open') })));
   const gtaSub = subRows.find((r) => r.text[0] === 'GTA Sub 2 Badge');
   assert.deepEqual(gtaSub, { text: ['GTA Sub 2 Badge', 'GTAVI Launch Celebration', 'Subscribe or gift 2 subs'], pool: 3, open: false });
@@ -1452,9 +1481,10 @@ try {
   assert.equal(subsWide, 0, 'nothing in Sub badges is cut off sideways');
   await popup.click(`#${tabBefore}`);
   await dayPage.close();
-  await popup.evaluate(() => chrome.storage.local.remove(['dayRewards', 'claimedGroups', 'seenSubBadges', 'subClaimed']));
+  await popup.evaluate(() => chrome.storage.local.remove(['dayRewards', 'claimedGroups', 'seenSubBadges', 'subClaimed', 'directory']));
   step('channel page: the hook passes its answers through whole, keeps a reward drop\'s day names and which groups are finished');
   step('Sub badges: chests from the channel page with their pool, a claimed one left out');
+  step('Sub badges: the global ones from the saved sitewide list, without opening a channel');
   // Real Twitch clears an invalid token whenever it sees one, so put it back before each step that needs it.
   const fakeLogin = () => sw.evaluate(() => chrome.cookies.set({ url: 'https://www.twitch.tv', name: 'auth-token', value: 'e2einvalidtoken0000000000000000', domain: '.twitch.tv', secure: true }));
   const campaignTabs = () => ctx.pages().filter((p) => p.url().includes('/drops/campaigns')).length;

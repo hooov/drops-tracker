@@ -3,7 +3,7 @@
 import { INTERVALS, normalize, autoReloadNote } from './settings.js';
 import { STALE_MS, channelDrops, leftCards, waitingText } from './chip.js';
 import { CAMPAIGNS_PAGE, directoryRows, directoryError, span, day, countdown } from './directory.js';
-import { badgeSections, unearnedBadges, closeFirst, badgesListError, subBadges } from './badges.js';
+import { badgeSections, unearnedBadges, closeFirst, badgesListError, subBadges, globalSubDrops } from './badges.js';
 import { compareMinutes, timelineCells } from './minutelog.js';
 import { debugRows, debugStreams, debugBundle } from './debug.js';
 import { STALL_CAUSES, PLAYER_STATES, CHANNEL_STATES, verdictTone, canEarn, RATE_MIN_MINUTES } from './states.js';
@@ -559,8 +559,9 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         changes.subClaimed ? changes.subClaimed.newValue : subClaimed,
       );
     }
-    if (changes.directory?.newValue) {
-      directory = changes.directory.newValue;
+    if (changes.directory) {
+      // Removed too (only the e2e does that): the Sub badges list must not keep a list storage no longer has.
+      directory = changes.directory.newValue ?? null;
       if (allShown()) renderDirectory(Date.now());
     }
     if (changes.seenBadges || changes.claimedGroups || changes.directory || changes.seenSubBadges || changes.subClaimed) redrawBadges();
@@ -733,10 +734,11 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   }
 
   // Sub badges: listed only, no toggle and no bar, since watching never earns them. Earned ones
-  // never reach the list (badges.js subBadges). Hidden until a channel has shown one.
+  // never reach the list (badges.js subBadges). Hidden until a channel or the sitewide list has shown one.
   function renderSubs(state, now) {
-    const rows = subBadges({ state, seen: seenSubs, claimed: subClaimed }, now);
-    $('subs').hidden = !seenSubs.some((b) => b?.scope !== 'channel'); // A channel's own, from the first build, does not count.
+    const rows = subBadges({ state, seen: seenSubs, claimed: subClaimed, directory }, now);
+    // A channel's own, from the first build, does not count.
+    $('subs').hidden = !seenSubs.some((b) => b?.scope !== 'channel') && !globalSubDrops(directory, now).length;
     $('subs-none').hidden = rows.length > 0;
     const list = $('sub-list');
     list.hidden = !rows.length;

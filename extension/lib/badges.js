@@ -311,15 +311,38 @@ export const subNeed = (n) => `Subscribe or gift ${n === 1 ? 'a sub' : `${n} sub
 
 const LOGIN = /^[a-z0-9_]{2,25}$/;
 
+// Owner of the global sub badge campaigns in the sitewide list (OSRS Hardcore Worlds, Horde and
+// Alliance Badges, DOOM, Gallica, Warrior Jar Alexander on 2026-11-29). A heuristic hovjsyy chose:
+// the list names no reward, so a Twitch Gaming sub drop that gives an emote would be listed too.
+export const GLOBAL_SUB_OWNER = 'Twitch Gaming';
+
+/**
+ * The sitewide list's (storage directory) global sub drops that have not ended: owner Twitch Gaming,
+ * one per sub drop, keyed as a seen sub badge is (campaign/group), since a drop's ID is its group's.
+ */
+export function globalSubDrops(directory, now) {
+  const out = [];
+  for (const c of objects(directory?.campaigns)) {
+    if (c.kind !== 'drop' || c.owner !== GLOBAL_SUB_OWNER || typeof c.id !== 'string' || !c.name || !(now < c.endAt)) continue;
+    for (const d of objects(c.subDrops)) {
+      if (typeof d.id !== 'string' || !d.id || !(d.subs > 0)) continue;
+      out.push({ key: `${c.id}/${d.id}`, campaignId: c.id, campaign: c.name, game: c.game, art: c.art, subs: d.subs, endAt: c.endAt });
+    }
+  }
+  return out;
+}
+
 /**
  * The Sub badges list: badges that need bought or gifted subs, seen on opened channels (seen:
- * storage seenSubBadges). Listed only, never tracked: no progress, since whether Twitch reports a sub
+ * storage seenSubBadges), and the global ones in the sitewide list (directory: storage directory),
+ * shown by campaign and game art until a channel in that game shows the badge itself. Listed only,
+ * never tracked: no progress, since whether Twitch reports a sub
  * count is not known. Left out: ended, earned or earned for now (claimed: storage subClaimed, from the
  * channel page; state.subSeen, from the reward inventory), and owned (a BADGE in the owned list).
  * Anything unknown stays listed. open: an open live channel that runs the campaign, the only place a
  * channel is known from, since none is stored. Fewest subs first, then soonest end.
  */
-export function subBadges({ state, seen, claimed }, now) {
+export function subBadges({ state, seen, claimed, directory }, now) {
   const done = new Set(objects(claimed).filter((x) => now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`));
   for (const g of objects(state?.subSeen?.groups)) {
     if (['CLAIMED', 'CLAIMABLE'].includes(g.status) || now < g.nextEligibleAt) done.add(`${g.campaignId}/${g.id}`);
@@ -345,6 +368,24 @@ export function subBadges({ state, seen, claimed }, now) {
       need: subNeed(b.subs),
       subs: b.subs,
       endAt: b.endAt,
+      open: ch ? { name: ch.displayName || ch.login, href: `https://www.twitch.tv/${ch.login}` } : null,
+    });
+  }
+  // Not seen on a channel yet: the campaign stands in for the badge, its game's box art for the badge's.
+  for (const g of globalSubDrops(directory, now)) {
+    if (keys.has(g.key)) continue;
+    keys.add(g.key);
+    if (done.has(g.key)) continue;
+    const ch = live.find((s) => runs(s, g.campaignId));
+    const art = httpsOr(g.art);
+    out.push({
+      id: g.key,
+      name: g.campaign,
+      art: art ? [art] : [],
+      campaign: g.game && g.game !== g.campaign ? g.game : '',
+      need: subNeed(g.subs),
+      subs: g.subs,
+      endAt: g.endAt,
       open: ch ? { name: ch.displayName || ch.login, href: `https://www.twitch.tv/${ch.login}` } : null,
     });
   }

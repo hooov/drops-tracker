@@ -18,6 +18,7 @@ const MAX_BADGE_CAMPAIGNS = 10; // One per channel seen on 2026-11-06.
 const MAX_BADGE_DROPS = 20; // Two per campaign seen.
 const MAX_CHANNEL_CAMPAIGNS = 20; // Two seen on one channel (2026-11-19); bounds a dismissed-campaign flood.
 const MAX_TEXT = 200;
+const MAX_SUB_DROPS = 5; // Sub drops kept per sitewide campaign; one each on 2026-11-29, three on GTAVI's.
 const HASH = /^[0-9a-f]{64}$/;
 
 /** Known good hashes, tried in order. Inventory's second is the one Twitch's page used on 2026-11-06. */
@@ -281,6 +282,14 @@ function directoryDrop(c, now) {
   const endAt = dateOrNull(c.endAt);
   if (endAt != null && now >= endAt) return null;
   const drops = (c.timeBasedDrops || []).filter(Boolean);
+  // Its sub drops, for the Badges tab's Sub badges (badges.js globalSubDrops). A drop's ID is its
+  // reward group's ID in ChannelDropsCampaigns (OSRS Hardcore Worlds, 2026-11-22 capture and hovjsyy's
+  // stored list, 2026-11-29), so a badge seen there later fills in its name and art.
+  // Bound: MAX_SUB_DROPS per campaign.
+  const subDrops = drops
+    .map((d) => ({ id: typeof d.id === 'string' ? d.id.slice(0, MAX_TEXT) : '', subs: positive(d.requiredSubs, MAX_REPEATS) }))
+    .filter((d) => d.id && d.subs != null)
+    .slice(0, MAX_SUB_DROPS);
   return {
     kind: 'drop',
     id: c.id,
@@ -294,6 +303,7 @@ function directoryDrop(c, now) {
     // Drops in a campaign tick together (measured), so the longest is the whole campaign's time.
     minutes: Math.max(0, ...drops.map((d) => d.requiredMinutesWatched || 0)),
     subs: drops.some((d) => d.requiredSubs > 0),
+    ...(subDrops.length ? { subDrops } : {}),
     linked: c.self?.isAccountConnected === true,
     linkUrl: httpsOr(c.accountLinkURL),
   };

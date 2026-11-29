@@ -6,10 +6,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  parseSubBadges, parsePageSubBadges, mergeSubBadges, parseSubProgress, mergeClaimedGroups, MAX_SEEN_SUBS, SEEN_AGAIN_MS,
+  parseSubBadges, parsePageSubBadges, mergeSubBadges, parseSubProgress, mergeClaimedGroups, MAX_SEEN_SUBS, SEEN_AGAIN_MS, parseDirectory,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
-import { subBadges, subNeed } from '../extension/lib/badges.js';
+import { subBadges, subNeed, globalSubDrops } from '../extension/lib/badges.js';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 const cc = load('channel-campaigns-2026-11-19.json').answer; // GTAVI and Foxtrot's own badge.
@@ -181,6 +181,71 @@ test('a channel\'s own sub badge stored by the first build is not listed and goe
   assert.deepEqual(names(subBadges({ state: state(), seen: [old, ...plush], claimed: [] }, T22)), ['RuneScape GnomePlush']);
   assert.deepEqual(mergeSubBadges([old], [], T22), []);
   assert.deepEqual(mergeSubBadges([old], plush, T22).map((b) => b.name), ['RuneScape GnomePlush']);
+});
+
+// The sitewide list (ViewerDropsDashboard) with OSRS Hardcore Worlds' two campaigns as hovjsyy's
+// stored list had them on 2026-11-29 (IDs, owner Twitch Gaming, box art, end; the sub one 1 sub, the
+// watch one 60 min), in the 2026-11-06 capture's shape. The sub drop's ID is the reward group ID
+// from the 2026-11-22 capture (highlight-omitted), which is what lets a seen badge fill it in. Riot's
+// Worlds sub drop stands for a sub drop from another owner (Pt. 2 ran to 12-01 in that list).
+const OSRS_SUB = '1f04121b-9c6b-4ae8-bdd5-9833c96a64ae';
+const PLUSH_GROUP = 'cb6a58a2-e350-11f1-90f7-0a58a9feac02';
+const BOX = 'https://static-cdn.jtvnw.net/ttv-boxart/459931_IGDB-120x160.jpg';
+function sitewide(at = T22) {
+  const d = load('dashboard-2026-11-06.json');
+  const list = d.data.currentUser.dropCampaigns;
+  const osrsCampaign = (id, drop) => ({
+    __typename: 'DropCampaign', id, name: 'OSRS Hardcore Worlds', status: 'ACTIVE',
+    startAt: '2026-11-18T13:04:32Z', endAt: '2026-11-30T23:59:59.999Z',
+    game: { __typename: 'Game', boxArtURL: BOX, displayName: 'Old School RuneScape', id: '459931' },
+    owner: { __typename: 'Organization', id: 'tg', name: 'Twitch Gaming' },
+    self: { __typename: 'DropCampaignSelfEdge', isAccountConnected: false },
+    timeBasedDrops: [{ __typename: 'TimeBasedDrop', requiredTurboSubs: 0, ...drop }],
+  });
+  list.push(
+    osrsCampaign(OSRS_SUB, { id: PLUSH_GROUP, requiredMinutesWatched: 0, requiredSubs: 1 }),
+    osrsCampaign('a8ce1281-5c82-4fbe-9a18-3e7d02e1e7b6', { id: '0cc61e0f-e351-11f1-9433-0a58a9feac02', requiredMinutesWatched: 60, requiredSubs: 0 }),
+  );
+  list.find((c) => c.owner?.name === 'Riot Games').endAt = '2026-12-01T17:59:59.999Z';
+  return parseDirectory(d, at);
+}
+
+test('global sub badges come from the sitewide list, without opening a channel', () => {
+  const directory = sitewide();
+  const sub = directory.campaigns.filter((c) => c.id === OSRS_SUB);
+  assert.deepEqual(sub.map((c) => c.subDrops), [[{ id: PLUSH_GROUP, subs: 1 }]]);
+  assert.equal(directory.campaigns.find((c) => c.id === 'a8ce1281-5c82-4fbe-9a18-3e7d02e1e7b6').subDrops, undefined, 'a watch drop is no sub drop');
+  // Only Twitch Gaming's: Riot's sub drop is in the list too, and left out.
+  assert.equal(directory.campaigns.some((c) => c.owner === 'Riot Games' && c.subDrops), true);
+  assert.deepEqual(globalSubDrops(directory, T22).map((g) => g.key), [`${OSRS_SUB}/${PLUSH_GROUP}`]);
+  assert.deepEqual(subBadges({ state: state(), seen: [], claimed: [], directory }, T22), [{
+    id: `${OSRS_SUB}/${PLUSH_GROUP}`, name: 'OSRS Hardcore Worlds', art: [BOX], campaign: 'Old School RuneScape', need: 'Subscribe or gift a sub', open: null,
+  }]);
+});
+
+test('a global sub badge seen on a channel takes over its sitewide row: one row, with the badge', () => {
+  const directory = sitewide();
+  const seen = mergeSubBadges([], parseSubBadges(osrs, T22), T22);
+  const rows = subBadges({ state: state(), seen, claimed: [], directory }, T22);
+  assert.deepEqual(rows.map((r) => [r.name, r.campaign]), [['RuneScape GnomePlush', 'OSRS Hardcore Worlds']]);
+  assert.match(rows[0].art[0], /twitch-quests-assets/, 'the badge\'s own art, not the box art');
+});
+
+test('a global sub badge from the sitewide list is left out when done, earned for now, or ended', () => {
+  const directory = sitewide();
+  const claimed = [{ campaignId: OSRS_SUB, groupId: PLUSH_GROUP, endAt: Date.parse('2026-11-30T23:59:59.999Z') }];
+  assert.deepEqual(subBadges({ state: state(), seen: [], claimed, directory }, T22), []);
+  const s = state({ subSeen: { groups: [{ campaignId: OSRS_SUB, id: PLUSH_GROUP, status: 'CLAIMED' }] } });
+  assert.deepEqual(subBadges({ state: s, seen: [], claimed: [], directory }, T22), []);
+  // A badge seen on a channel and already done does not come back as its campaign.
+  const seen = mergeSubBadges([], parseSubBadges(osrs, T22), T22);
+  assert.deepEqual(subBadges({ state: state(), seen, claimed, directory }, T22), []);
+  const after = Date.parse('2026-12-01T00:00:00Z');
+  assert.deepEqual(globalSubDrops(directory, after), []);
+  assert.deepEqual(subBadges({ state: state(), seen: [], claimed: [], directory }, after), []);
+  for (const bad of [null, 'x', { campaigns: 'x' }, { campaigns: [null, { kind: 'drop', owner: 'Twitch Gaming', id: 'c', name: 'N', endAt: T22 + 1, subDrops: [null, { id: 'd', subs: 0 }, { id: 5, subs: 1 }] }] }]) {
+    assert.deepEqual(globalSubDrops(bad, T22), []);
+  }
 });
 
 test('stored entries of any shape never throw and never show half a row', () => {
