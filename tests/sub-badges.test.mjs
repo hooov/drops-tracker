@@ -28,44 +28,48 @@ const gtaPage = (at) => page(chests.data.channelDropCampaigns, at);
 const state = (over = {}) => ({ ...update(undefined, { campaigns: [], rewards: { ids: [], complete: true }, session: null, sessions: [], streams: [] }, T22), ...over });
 const names = (rows) => rows.map((r) => r.name);
 
-test('a channel\'s own sub badge, from ChannelDropsCampaigns: its BADGE, its sub count, scope channel', () => {
-  const found = parseSubBadges(cc, T19);
-  const fox = found.find((b) => b.campaignId === FOX);
-  assert.equal(fox.name, 'Foxtrot Sub Badge');
-  assert.equal(fox.subs, 1);
-  assert.equal(fox.scope, 'channel');
-  assert.deepEqual(fox.rewardIds, ['afe7874f-e437-11f1-8716-0a58a9feac02']);
-  assert.deepEqual(fox.art, ['https://static-cdn.jtvnw.net/badges/v1/00000000-0000-4000-8000-000000000002/3']);
-  assert.equal(JSON.stringify(found).includes('20000010'), false, 'no channel is kept');
-  // GTAVI's chests come without their pool here, so an emote chest cannot be told from a badge one.
-  assert.equal(found.some((b) => b.campaignId === GTA), false);
-  assert.equal(found.length, 1);
+test('a channel\'s own sub badge is left out: only sitewide and game ones are listed', () => {
+  // Foxtrot's own badge (CREATOR_LED_BADGE_CAMPAIGN), and GTAVI's chests come without their pool
+  // here, so an emote chest cannot be told from a badge one: nothing from this answer.
+  assert.deepEqual(parseSubBadges(cc, T19), []);
+  // Foxtrot's would be found if it were not a channel's own.
+  const unbranded = structuredClone(cc);
+  for (const c of unbranded.data.channelDropCampaigns) c.brandName = '';
+  assert.deepEqual(parseSubBadges(unbranded, T19).map((b) => b.campaignId), [FOX]);
+  // On the channel page's answer too.
+  const fox = structuredClone(cc.data.channelDropCampaigns.filter((c) => c.id === FOX));
+  fox[0].rewardGroups.find((g) => g.progressCriteria.requirementType === 'SUB').self = { status: 'CLAIMED' };
+  assert.deepEqual(page(fox, T19), { badges: [], claimed: [], listed: [] }, 'nothing kept about it');
 });
 
-test('a sitewide game sub badge (BADGE) is kept as sitewide', () => {
-  const [plush] = parseSubBadges(osrs, T22);
+test('a sitewide game sub badge (BADGE): its sub count, its badge, no channel', () => {
+  const found = parseSubBadges(osrs, T22);
+  assert.equal(found.length, 1);
+  const [plush] = found;
   assert.equal(plush.name, 'RuneScape GnomePlush');
-  assert.equal(plush.scope, 'sitewide');
+  assert.equal(plush.campaign, 'OSRS Hardcore Worlds');
   assert.equal(plush.subs, 1);
+  assert.equal(plush.rewardIds.length, 1);
+  assert.equal('scope' in plush, false);
 });
 
 test('the channel page\'s answer has the pools: GTAVI\'s three sub badge chests, not its emote chests', () => {
   const { badges } = gtaPage();
-  assert.deepEqual(badges.map((b) => [b.id, b.name, b.subs, b.scope]), [
-    [SUB1, 'GTA Sub 1 Badge', 1, 'sitewide'],
-    [SUB2, 'GTA Sub 2 Badge', 2, 'sitewide'],
-    [SUB3, 'GTA Sub 3 Badge', 3, 'sitewide'],
+  assert.deepEqual(badges.map((b) => [b.id, b.name, b.subs]), [
+    [SUB1, 'GTA Sub 1 Badge', 1],
+    [SUB2, 'GTA Sub 2 Badge', 2],
+    [SUB3, 'GTA Sub 3 Badge', 3],
   ]);
   assert.deepEqual(badges[0].rewardIds, [], 'a chest is in no owned list');
 });
 
 test('ended, watch groups, no sub count, unreadable, and errors add nothing', () => {
-  assert.deepEqual(parseSubBadges(cc, Date.parse('2026-12-02T00:00:00Z')), []);
-  assert.deepEqual(parseSubBadges({ ...structuredClone(cc), errors: [{ message: 'x' }] }, T19), []);
-  for (const bad of [null, {}, { data: {} }, { data: { channelDropCampaigns: null } }]) assert.deepEqual(parseSubBadges(bad, T19), []);
-  const noCount = structuredClone(cc);
+  assert.deepEqual(parseSubBadges(osrs, Date.parse('2026-12-02T00:00:00Z')), []);
+  assert.deepEqual(parseSubBadges({ ...structuredClone(osrs), errors: [{ message: 'x' }] }, T22), []);
+  for (const bad of [null, {}, { data: {} }, { data: { channelDropCampaigns: null } }]) assert.deepEqual(parseSubBadges(bad, T22), []);
+  const noCount = structuredClone(osrs);
   for (const c of noCount.data.channelDropCampaigns) for (const g of c.rewardGroups) if (g.progressCriteria.requirements) g.progressCriteria.requirements.subs = null;
-  assert.deepEqual(parseSubBadges(noCount, T19), []);
+  assert.deepEqual(parseSubBadges(noCount, T22), []);
   assert.equal(parsePageSubBadges({ data: {} }, T22), null);
   assert.equal(parsePageSubBadges({ data: { channelDropCampaignsProgress: [] }, errors: [{ message: 'x' }] }, T22), null);
 });
@@ -75,28 +79,28 @@ test('subNeed: "a sub" for one, a count otherwise', () => {
   assert.equal(subNeed(3), 'Subscribe or gift 3 subs');
 });
 
-test('listed: channel badges first, then fewest subs; no progress, and Open only with a live channel running it', () => {
-  const seen = mergeSubBadges([], [...gtaPage(T19).badges, ...parseSubBadges(cc, T19)], T19);
+test('listed: fewest subs first, the campaign name only; no progress, and Open only with a live channel running it', () => {
+  const seen = mergeSubBadges([], [...parseSubBadges(osrs, T19), ...gtaPage(T19).badges, ...parseSubBadges(cc, T19)], T19);
   const s = state({
     streams: [
-      { login: 'alphatv', displayName: 'AlphaTV', channelState: 'eligible', campaignIds: [GTA], badges: [] },
-      { login: 'bravo', displayName: 'Bravo', channelState: 'offline', campaignIds: [], badges: [{ id: FOX }] },
+      { login: 'alphatv', displayName: 'AlphaTV', channelState: 'offline', campaignIds: [GTA], badges: [] },
     ],
   });
   const rows = subBadges({ state: s, seen, claimed: [] }, T19);
-  assert.deepEqual(names(rows), ['Foxtrot Sub Badge', 'GTA Sub 1 Badge', 'GTA Sub 2 Badge', 'GTA Sub 3 Badge']);
-  assert.deepEqual(rows.map((r) => r.scope), ['Channel', 'Sitewide', 'Sitewide', 'Sitewide']);
+  // GTA Sub 1 ends 12-01, after OSRS's 11-30, so it comes second among the one-sub badges.
+  assert.deepEqual(names(rows), ['RuneScape GnomePlush', 'GTA Sub 1 Badge', 'GTA Sub 2 Badge', 'GTA Sub 3 Badge']);
   assert.deepEqual(rows.map((r) => r.need), ['Subscribe or gift a sub', 'Subscribe or gift a sub', 'Subscribe or gift 2 subs', 'Subscribe or gift 3 subs']);
-  assert.equal(rows[1].campaign, 'GTAVI Launch Celebration');
-  assert.equal(rows[0].open, null, 'its channel is offline');
-  assert.deepEqual(rows[1].open, { name: 'AlphaTV', href: 'https://www.twitch.tv/alphatv' });
+  assert.deepEqual(rows.map((r) => r.campaign), ['OSRS Hardcore Worlds', 'GTAVI Launch Celebration', 'GTAVI Launch Celebration', 'GTAVI Launch Celebration']);
+  assert.equal(rows.some((r) => 'scope' in r), false, 'no Channel or Sitewide word');
+  assert.equal(rows[1].open, null, 'its channel is offline');
   assert.equal(JSON.stringify(rows).match(/of \d|progress|minutes/), null, 'no progress shown');
-  // A channel's own badge on its live channel gets the link too.
-  s.streams[1].channelState = 'eligible';
-  assert.deepEqual(subBadges({ state: s, seen, claimed: [] }, T19)[0].open, { name: 'Bravo', href: 'https://www.twitch.tv/bravo' });
+  s.streams[0].channelState = 'eligible';
+  const live = subBadges({ state: s, seen, claimed: [] }, T19);
+  assert.deepEqual(live.map((r) => r.open?.href ?? null), [null, 'https://www.twitch.tv/alphatv', 'https://www.twitch.tv/alphatv', 'https://www.twitch.tv/alphatv']);
+  assert.deepEqual(live[1].open, { name: 'AlphaTV', href: 'https://www.twitch.tv/alphatv' });
   // A login that is not one is never put in a link.
-  s.streams[1].login = 'x/../evil';
-  assert.equal(subBadges({ state: s, seen, claimed: [] }, T19)[0].open, null);
+  s.streams[0].login = 'x/../evil';
+  assert.equal(subBadges({ state: s, seen, claimed: [] }, T19)[1].open, null);
 });
 
 test('hidden: earned on the channel page, earned for today, owned, or ended; unknown stays listed', () => {
@@ -108,17 +112,18 @@ test('hidden: earned on the channel page, earned for today, owned, or ended; unk
   groups.find((g) => g.id === SUB3).self = { status: 'IN_PROGRESS', nextEligibleAt: null };
   const parsed = page(answer, at);
   const claimed = mergeClaimedGroups([], parsed, at);
-  const seen = mergeSubBadges([], [...parsed.badges, ...parseSubBadges(cc, at)], at);
-  assert.deepEqual(names(subBadges({ state: state(), seen, claimed }, at)), ['Foxtrot Sub Badge', 'GTA Sub 3 Badge']);
+  const seen = mergeSubBadges([], [...parsed.badges, ...parseSubBadges(osrs, at)], at);
+  assert.deepEqual(names(subBadges({ state: state(), seen, claimed }, at)), ['RuneScape GnomePlush', 'GTA Sub 3 Badge']);
   // Earned for today comes back once that time has passed.
-  assert.deepEqual(names(subBadges({ state: state(), seen, claimed }, at + 3600001)), ['Foxtrot Sub Badge', 'GTA Sub 2 Badge', 'GTA Sub 3 Badge']);
+  assert.deepEqual(names(subBadges({ state: state(), seen, claimed }, at + 3600001)), ['RuneScape GnomePlush', 'GTA Sub 2 Badge', 'GTA Sub 3 Badge']);
   // Owned: the BADGE is in the owned list.
-  const owns = state({ rewards: { ids: ['afe7874f-e437-11f1-8716-0a58a9feac02'], wholeAt: at } });
+  const plushId = seen.find((b) => b.name === 'RuneScape GnomePlush').rewardIds[0];
+  const owns = state({ rewards: { ids: [plushId], wholeAt: at } });
   assert.deepEqual(names(subBadges({ state: owns, seen, claimed }, at)), ['GTA Sub 3 Badge']);
   // Not in a whole owned list is not proof of anything for a sub badge: it stays.
-  assert.equal(names(subBadges({ state: state({ rewards: { ids: [], wholeAt: at } }), seen, claimed }, at)).includes('Foxtrot Sub Badge'), true);
-  // Ended: Foxtrot's campaign ends 11-19 23:00.
-  assert.deepEqual(names(subBadges({ state: state(), seen, claimed }, Date.parse('2026-11-20T00:00:00Z'))), ['GTA Sub 2 Badge', 'GTA Sub 3 Badge']);
+  assert.equal(names(subBadges({ state: state({ rewards: { ids: [], wholeAt: at } }), seen, claimed }, at)).includes('RuneScape GnomePlush'), true);
+  // Ended: OSRS's campaign ends 11-30 23:59, GTAVI's 12-01 07:59.
+  assert.deepEqual(names(subBadges({ state: state(), seen, claimed }, Date.parse('2026-12-01T00:00:00Z'))), ['GTA Sub 2 Badge', 'GTA Sub 3 Badge']);
 });
 
 test('the reward inventory\'s sub groups: CLAIMED hides, kept in state and forgotten with the account', () => {
@@ -162,8 +167,8 @@ test('merge: fresh replaces its own, a chest is never replaced by none, ended dr
   // Rewritten after SEEN_AGAIN_MS.
   const old = mergeSubBadges(afterPoll, gtaPage(T19 + SEEN_AGAIN_MS + 60000).badges, T19 + SEEN_AGAIN_MS + 60000);
   assert.equal(old.find((b) => b.id === SUB1).at, T19 + SEEN_AGAIN_MS + 60000);
-  // Foxtrot's ends 11-19 23:00.
-  assert.equal(mergeSubBadges(afterPoll, [], Date.parse('2026-11-20T00:00:00Z')).some((b) => b.campaignId === FOX), false);
+  // Ended: GTAVI's ends 12-01 07:59.
+  assert.deepEqual(mergeSubBadges(afterPoll, [], Date.parse('2026-12-02T00:00:00Z')), []);
   const many = Array.from({ length: MAX_SEEN_SUBS + 10 }, (_, i) => ({ ...chestsSeen[0], id: `g${i}` }));
   assert.equal(mergeSubBadges([], many, T19).length, MAX_SEEN_SUBS);
   for (const bad of [null, 'x', [null, {}, { id: 'x' }]]) assert.deepEqual(mergeSubBadges(bad, [], T19), []);
@@ -171,5 +176,5 @@ test('merge: fresh replaces its own, a chest is never replaced by none, ended dr
 
 test('stored entries of any shape never throw and never show half a row', () => {
   const rows = subBadges({ state: null, seen: [null, 1, {}, { id: 'a', campaignId: 'c', name: 'N', subs: 0, endAt: T22 + 1 }, { id: 'b', campaignId: 'c', name: 'M', subs: 2, endAt: T22 + 1, art: ['javascript:alert(1)', 'https://x/y.png'] }], claimed: 'x' }, T22);
-  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], scope: 'Sitewide', campaign: '', need: 'Subscribe or gift 2 subs', open: null }]);
+  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null }]);
 });

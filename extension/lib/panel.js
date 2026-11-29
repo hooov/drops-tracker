@@ -753,10 +753,8 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         art.append(img);
       }
       const text = el('div', 'card-text');
-      const line = el('p', 'sub ellipsis');
-      line.append(el('span', 'strong', r.scope), r.campaign ? ` · ${r.campaign}` : '');
-      line.title = r.scope === 'Channel' ? "Shows only in that channel's chat" : 'Shows in every chat on Twitch';
-      text.append(el('p', 'strong ellipsis', r.name), line);
+      text.append(el('p', 'strong ellipsis', r.name));
+      if (r.campaign) text.append(el('p', 'sub ellipsis', r.campaign));
       if (r.art.length > 1) {
         const pool = el('div', 'pool');
         for (const src of r.art) {

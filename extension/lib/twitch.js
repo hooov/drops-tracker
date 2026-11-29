@@ -831,8 +831,8 @@ const subBadgeReward = (r) => r?.distributionType === 'BADGE'
 /**
  * Sub badges (reward groups with requirementType SUB and a badge reward) in a list of campaigns:
  * ChannelDropsCampaigns' channelDropCampaigns, or DropChannelCampaignsProgress' list as the channel
- * page receives it. Both a channel's own (scope channel) and sitewide or game ones. The Badges tab
- * only lists them: subs never come from watching. Kept: names, art, sub count, dates, IDs. Not the
+ * page receives it. Sitewide and game ones only: a channel's own (CREATOR_BADGE_BRAND) is left out,
+ * since hovjsyy wants the global ones. The Badges tab only lists them: subs never come from watching. Kept: names, art, sub count, dates, IDs. Not the
  * channel, nor any progress. [] when unreadable. Bound: MAX_SEEN_SUBS, MAX_SUB_ART, MAX_NAME.
  */
 function subBadgesIn(list, now) {
@@ -841,6 +841,7 @@ function subBadgesIn(list, now) {
     const endAt = dateOrNull(x?.endAt);
     if (typeof x?.id !== 'string' || !x.id || typeof x.name !== 'string' || !Array.isArray(x.rewardGroups)) continue;
     if (endAt == null || endAt <= now) continue; // No end date: nothing would ever drop it.
+    if (x.brandName === CREATOR_BADGE_BRAND) continue; // A channel's own badge: not a global one.
     for (const g of x.rewardGroups) {
       const crit = g?.progressCriteria;
       if (typeof g?.id !== 'string' || !g.id || crit?.requirementType !== 'SUB') continue;
@@ -859,7 +860,6 @@ function subBadgesIn(list, now) {
         rewardIds: reward.distributionType === 'BADGE' && typeof reward.id === 'string' ? [reward.id] : [],
         subs,
         endAt,
-        scope: x.brandName === CREATOR_BADGE_BRAND ? 'channel' : 'sitewide',
       });
       if (out.length >= MAX_SEEN_SUBS) return out;
     }
@@ -886,7 +886,8 @@ export function parsePageSubBadges(item, now) {
   const done = [];
   const listed = [];
   for (const c of list) {
-    if (typeof c?.id !== 'string' || !Array.isArray(c.rewardGroups)) continue;
+    // A channel's own badge is never listed, so nothing is kept about it either.
+    if (typeof c?.id !== 'string' || !Array.isArray(c.rewardGroups) || c.brandName === CREATOR_BADGE_BRAND) continue;
     const endAt = dateOrNull(c.endAt);
     for (const g of c.rewardGroups) {
       if (typeof g?.id !== 'string' || g?.progressCriteria?.requirementType !== 'SUB') continue;

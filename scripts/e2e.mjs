@@ -1065,26 +1065,14 @@ try {
   await popup.click('#unearned-list .dir-row summary');
   assert.equal(await popup.isVisible('#unearned-list .dir-more'), true);
   await shot('28-badges-not-earned');
-  // Sub badges, below: the same answer's channel badge needing a sub, remembered by the poll. GTAVI's
-  // sub chests come without their pool here, so they cannot be told from its emote chests and are
-  // not listed. AlphaTV runs it and is live, so Open goes there. No toggle, no bar, no progress.
-  await popup.waitForSelector('#subs:not([hidden]) .sub-card');
-  const subCards = () => popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => [...c.querySelectorAll('p')].map((p) => p.textContent)));
-  assert.deepEqual(await subCards(), [['Foxtrot Sub Badge', 'Channel · FoxtrotGTA', 'Subscribe or gift a sub']]);
-  assert.deepEqual(await popup.$$eval('#subs > p', (list) => list.filter((p) => !p.hidden).map((p) => p.textContent)), ['Sub badges', 'Subscribe or gift to earn']);
-  assert.equal(await popup.$eval('#sub-list .open', (a) => [a.href, a.textContent, a.target].join(' ')), 'https://www.twitch.tv/alphatv Open _blank');
-  assert.equal(await popup.locator('#subs .bar, #subs input, #subs .toggle').count(), 0, 'no toggle and no bar');
-  // The art slot is always there; the e2e serves no badge image, so the img removes itself on error.
-  assert.equal(await popup.locator('#sub-list .sub-card .art').count(), 1, 'its badge art slot');
+  // Sub badges, below: none from this answer. Foxtrot's own sub badge is a channel's, not a global
+  // one, so it is left out; GTAVI's sub chests come without their pool here, so they cannot be told
+  // from its emote chests. The section stays hidden until the channel page's answer (further down).
+  assert.equal(await popup.isHidden('#subs'), true, 'no Sub badges section from a poll');
+  assert.equal(await popup.locator('#sub-list .sub-card').count(), 0);
   const subsStored = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges);
-  assert.equal(subsStored.length, 1);
-  assert.equal(/alphatv|10000001|20000010/i.test(JSON.stringify(subsStored)), false, 'no channel is kept');
-  await popup.evaluate(() => { document.getElementById('subs').scrollIntoView(); });
-  await popup.waitForTimeout(300);
-  await popup.locator('#view-badges').screenshot({ path: join(out, '28d-sub-badges.png') });
-  const subsWide = await popup.evaluate(() => [...document.querySelectorAll('#subs, #subs .sub-card, #subs p')].filter((x) => x.scrollWidth > x.clientWidth + 1).length);
-  assert.equal(subsWide, 0, 'nothing in Sub badges is cut off sideways');
-  step('Sub badges: a channel\'s sub badge listed with its art, scope, campaign, Open and what it needs, and nothing else');
+  assert.equal((subsStored || []).length, 0, 'a channel\'s own sub badge is not remembered');
+  step('Sub badges: a channel\'s own sub badge is left out, so a poll alone shows no section');
   // Two more campaigns remembered from other channels, as the poll stores them: Evolutions, with no
   // progress reported, and OSRS, its 59 minutes left known from Inventory and 20 minutes to go.
   // Meanwhile AlphaTV is earning something else.
@@ -1443,8 +1431,18 @@ try {
   await popup.waitForFunction(() => /GTA Sub 2 Badge/.test(document.getElementById('sub-list').textContent));
   const subRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => ({ text: [...c.querySelectorAll('p')].map((p) => p.textContent), pool: c.querySelectorAll('.pool img').length, open: !!c.querySelector('.open') })));
   const gtaSub = subRows.find((r) => r.text[0] === 'GTA Sub 2 Badge');
-  assert.deepEqual(gtaSub, { text: ['GTA Sub 2 Badge', 'Sitewide · GTAVI Launch Celebration', 'Subscribe or gift 2 subs'], pool: 3, open: false });
+  assert.deepEqual(gtaSub, { text: ['GTA Sub 2 Badge', 'GTAVI Launch Celebration', 'Subscribe or gift 2 subs'], pool: 3, open: false });
   assert.equal(subRows.some((r) => r.text[0] === 'GTA Sub 1 Badge'), false, 'claimed, so not listed');
+  assert.deepEqual(await popup.$$eval('#subs > p', (list) => list.filter((p) => !p.hidden).map((p) => p.textContent)), ['Sub badges', 'Subscribe or gift to earn']);
+  assert.equal(await popup.locator('#subs .bar, #subs input, #subs .toggle').count(), 0, 'no toggle and no bar');
+  // The art slot is always there; the e2e serves no badge image, so the img removes itself on error.
+  assert.equal(await popup.locator('#sub-list .sub-card .art').count(), subRows.length, 'a badge art slot each');
+  assert.equal(/e2e_days|10000001|"1"/i.test(JSON.stringify(pageSubs)), false, 'no channel is kept');
+  await popup.evaluate(() => { document.getElementById('subs').scrollIntoView(); });
+  await popup.waitForTimeout(300);
+  await popup.locator('#view-badges').screenshot({ path: join(out, '28d-sub-badges.png') });
+  const subsWide = await popup.evaluate(() => [...document.querySelectorAll('#subs, #subs .sub-card, #subs p')].filter((x) => x.scrollWidth > x.clientWidth + 1).length);
+  assert.equal(subsWide, 0, 'nothing in Sub badges is cut off sideways');
   await popup.click(`#${tabBefore}`);
   await dayPage.close();
   await popup.evaluate(() => chrome.storage.local.remove(['dayRewards', 'claimedGroups', 'seenSubBadges', 'subClaimed']));

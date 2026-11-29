@@ -317,7 +317,7 @@ const LOGIN = /^[a-z0-9_]{2,25}$/;
  * count is not known. Left out: ended, earned or earned for now (claimed: storage subClaimed, from the
  * channel page; state.subSeen, from the reward inventory), and owned (a BADGE in the owned list).
  * Anything unknown stays listed. open: an open live channel that runs the campaign, the only place a
- * channel is known from, since none is stored. Channel badges first, then fewest subs, then soonest end.
+ * channel is known from, since none is stored. Fewest subs first, then soonest end.
  */
 export function subBadges({ state, seen, claimed }, now) {
   const done = new Set(objects(claimed).filter((x) => now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`));
@@ -340,7 +340,6 @@ export function subBadges({ state, seen, claimed }, now) {
       id: key,
       name: b.name,
       art: (Array.isArray(b.art) ? b.art : []).map(httpsOr).filter(Boolean),
-      scope: b.scope === 'channel' ? 'Channel' : 'Sitewide',
       campaign: b.campaign && b.campaign !== b.name ? b.campaign : '',
       need: subNeed(b.subs),
       subs: b.subs,
@@ -349,7 +348,7 @@ export function subBadges({ state, seen, claimed }, now) {
     });
   }
   return out
-    .sort((a, b) => Number(b.scope === 'Channel') - Number(a.scope === 'Channel') || a.subs - b.subs || byEnd(a, b))
+    .sort((a, b) => a.subs - b.subs || byEnd(a, b))
     .map(({ subs, endAt, ...shown }) => shown);
 }
 
