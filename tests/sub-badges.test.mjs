@@ -220,6 +220,7 @@ test('global sub badges come from the sitewide list, without opening a channel',
   assert.deepEqual(globalSubDrops(directory, T22).map((g) => g.key), [`${OSRS_SUB}/${PLUSH_GROUP}`]);
   assert.deepEqual(subBadges({ state: state(), seen: [], claimed: [], directory }, T22), [{
     id: `${OSRS_SUB}/${PLUSH_GROUP}`, name: 'OSRS Hardcore Worlds', art: [BOX], campaign: 'Old School RuneScape', need: 'Subscribe or gift a sub', open: null,
+    browse: { label: 'Browse Old School RuneScape', href: 'https://www.twitch.tv/directory/game/Old%20School%20RuneScape' },
   }]);
 });
 
@@ -229,6 +230,9 @@ test('a global sub badge seen on a channel takes over its sitewide row: one row,
   const rows = subBadges({ state: state(), seen, claimed: [], directory }, T22);
   assert.deepEqual(rows.map((r) => [r.name, r.campaign]), [['RuneScape GnomePlush', 'OSRS Hardcore Worlds']]);
   assert.match(rows[0].art[0], /twitch-quests-assets/, 'the badge\'s own art, not the box art');
+  // Its category comes from the sitewide list, since a seen badge keeps no game; with no list, no link.
+  assert.equal(rows[0].browse.href, 'https://www.twitch.tv/directory/game/Old%20School%20RuneScape');
+  assert.equal(subBadges({ state: state(), seen, claimed: [] }, T22)[0].browse, null);
 });
 
 test('a global sub badge from the sitewide list is left out when done, earned for now, or ended', () => {
@@ -250,5 +254,5 @@ test('a global sub badge from the sitewide list is left out when done, earned fo
 
 test('stored entries of any shape never throw and never show half a row', () => {
   const rows = subBadges({ state: null, seen: [null, 1, {}, { id: 'a', campaignId: 'c', name: 'N', subs: 0, endAt: T22 + 1 }, { id: 'b', campaignId: 'c', name: 'M', subs: 2, endAt: T22 + 1, art: ['javascript:alert(1)', 'https://x/y.png'] }], claimed: 'x' }, T22);
-  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null }]);
+  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null, browse: null }]);
 });

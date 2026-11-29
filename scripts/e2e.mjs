@@ -1465,6 +1465,12 @@ try {
     ['OSRS Hardcore Worlds', 'Old School RuneScape', 'Subscribe or gift a sub'],
     ['DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Subscribe or gift a sub'],
   ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s and the watch drop left out');
+  // Each links to its game's category, where a channel to sub on is found.
+  const subLinks = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => { const a = c.querySelector('.dir-links a'); return a && [a.textContent, a.href, a.target]; }));
+  assert.deepEqual(subLinks.slice(0, 2), [
+    ['Browse Old School RuneScape', 'https://www.twitch.tv/directory/game/Old%20School%20RuneScape', '_blank'],
+    ['Browse DOOM: The Dark Ages', 'https://www.twitch.tv/directory/game/DOOM%3A%20The%20Dark%20Ages', '_blank'],
+  ]);
   const subRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => ({ text: [...c.querySelectorAll('p')].map((p) => p.textContent), pool: c.querySelectorAll('.pool img').length, open: !!c.querySelector('.open') })));
   const gtaSub = subRows.find((r) => r.text[0] === 'GTA Sub 2 Badge');
   assert.deepEqual(gtaSub, { text: ['GTA Sub 2 Badge', 'GTAVI Launch Celebration', 'Subscribe or gift 2 subs'], pool: 3, open: false });

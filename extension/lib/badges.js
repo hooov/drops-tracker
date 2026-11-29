@@ -351,6 +351,13 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   const runs = (s, id) => (s.campaignIds || []).includes(id) || objects(s.badges).some((b) => b.id === id);
   const out = [];
   const keys = new Set();
+  // Its game's category, from the sitewide list (a seen badge keeps no game): where to find a channel to sub on.
+  const games = new Map(objects(directory?.campaigns).filter((c) => typeof c.id === 'string' && c.game).map((c) => [c.id, c.game]));
+  const browse = (campaignId) => {
+    const game = games.get(campaignId);
+    const href = game ? categoryUrl(game) : null;
+    return href ? { label: `Browse ${game}`, href } : null;
+  };
   for (const b of objects(seen)) {
     const key = `${b.campaignId}/${b.id}`;
     // scope 'channel': a channel's own, stored by the first build (mergeSubBadges drops it at the next write).
@@ -369,6 +376,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
       subs: b.subs,
       endAt: b.endAt,
       open: ch ? { name: ch.displayName || ch.login, href: `https://www.twitch.tv/${ch.login}` } : null,
+      browse: browse(b.campaignId),
     });
   }
   // Not seen on a channel yet: the campaign stands in for the badge, its game's box art for the badge's.
@@ -387,6 +395,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
       subs: g.subs,
       endAt: g.endAt,
       open: ch ? { name: ch.displayName || ch.login, href: `https://www.twitch.tv/${ch.login}` } : null,
+      browse: browse(g.campaignId),
     });
   }
   return out

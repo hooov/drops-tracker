@@ -778,6 +778,15 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         top.append(a);
       }
       card.append(top, el('p', 'sub need', r.need));
+      if (r.browse) {
+        const links = el('div', 'dir-links');
+        const a = el('a', 'link', r.browse.label);
+        a.href = r.browse.href;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        links.append(a);
+        card.append(links);
+      }
       return card;
     }));
   }
