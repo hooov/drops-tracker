@@ -308,7 +308,8 @@ campaign like Evolutions are read as Twitch's client reads them, not captured.
 Badges that need bought or gifted subs (a reward group with `requirementType: SUB` and a badge
 reward: a BADGE, or a POOL whose pool holds only badges), sitewide and game ones only: a channel's own
 (`brandName` `CREATOR_LED_BADGE_CAMPAIGN`) is left out by both parsers, and nothing about it is kept
-(hovjsyy, 2026-11-29: the global ones). Each card shows the badge, its campaign's name and what it
+(hovjsyy, 2026-11-29: the global ones). One the first build stored (`scope: 'channel'`) is never
+shown and is dropped at the next write. Each card shows the badge, its campaign's name and what it
 needs. Listed only, below "Badges not earned yet":
 no toggle, no bar, no "1 of 3", since whether Twitch reports a sub count is not known. Rows are worked
 out when drawn (`subBadges()` in badges.js), never stored, from storage `seenSubBadges` (names, art,

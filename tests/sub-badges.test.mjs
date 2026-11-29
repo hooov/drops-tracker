@@ -174,6 +174,15 @@ test('merge: fresh replaces its own, a chest is never replaced by none, ended dr
   for (const bad of [null, 'x', [null, {}, { id: 'x' }]]) assert.deepEqual(mergeSubBadges(bad, [], T19), []);
 });
 
+test('a channel\'s own sub badge stored by the first build is not listed and goes at the next write', () => {
+  // As found in hovjsyy's storage on 2026-11-29 (a65ef65): a streamer's 2-sub badge, scope channel.
+  const old = { id: 'g-nov', campaignId: 'c-nov', campaign: 'Goodbye November 2026', name: 'Goodbye November 2026', art: ['https://static-cdn.jtvnw.net/badges/v1/x/3'], rewardIds: ['r-nov'], subs: 2, endAt: T22 + 86400000, scope: 'channel', at: T22 - 60000 };
+  const plush = parseSubBadges(osrs, T22);
+  assert.deepEqual(names(subBadges({ state: state(), seen: [old, ...plush], claimed: [] }, T22)), ['RuneScape GnomePlush']);
+  assert.deepEqual(mergeSubBadges([old], [], T22), []);
+  assert.deepEqual(mergeSubBadges([old], plush, T22).map((b) => b.name), ['RuneScape GnomePlush']);
+});
+
 test('stored entries of any shape never throw and never show half a row', () => {
   const rows = subBadges({ state: null, seen: [null, 1, {}, { id: 'a', campaignId: 'c', name: 'N', subs: 0, endAt: T22 + 1 }, { id: 'b', campaignId: 'c', name: 'M', subs: 2, endAt: T22 + 1, art: ['javascript:alert(1)', 'https://x/y.png'] }], claimed: 'x' }, T22);
   assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null }]);

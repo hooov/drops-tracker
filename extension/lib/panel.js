@@ -736,7 +736,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   // never reach the list (badges.js subBadges). Hidden until a channel has shown one.
   function renderSubs(state, now) {
     const rows = subBadges({ state, seen: seenSubs, claimed: subClaimed }, now);
-    $('subs').hidden = !seenSubs.length;
+    $('subs').hidden = !seenSubs.some((b) => b?.scope !== 'channel'); // A channel's own, from the first build, does not count.
     $('subs-none').hidden = rows.length > 0;
     const list = $('sub-list');
     list.hidden = !rows.length;

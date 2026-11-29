@@ -910,7 +910,9 @@ export function parsePageSubBadges(item, now) {
 export function mergeSubBadges(stored, fresh, now) {
   const key = (x) => claimKey(x.campaignId, x.id);
   const out = new Map();
-  for (const x of Array.isArray(stored) ? stored : []) if (x?.id && x.campaignId && now < x.endAt) out.set(key(x), x);
+  // scope 'channel': a channel's own sub badge, stored by the first build of this list (a65ef65,
+  // 2026-11-29, found in hovjsyy's storage). Only global ones are listed now, so it goes at the next write.
+  for (const x of Array.isArray(stored) ? stored : []) if (x?.id && x.campaignId && now < x.endAt && x.scope !== 'channel') out.set(key(x), x);
   for (const f of Array.isArray(fresh) ? fresh : []) {
     const old = out.get(key(f));
     const next = { ...f, at: now };

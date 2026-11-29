@@ -1072,6 +1072,13 @@ try {
   assert.equal(await popup.locator('#sub-list .sub-card').count(), 0);
   const subsStored = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges);
   assert.equal((subsStored || []).length, 0, 'a channel\'s own sub badge is not remembered');
+  // One stored by the first build of this list (scope channel, as in hovjsyy's storage on 2026-11-29)
+  // is not shown either, and the section stays hidden.
+  await popup.evaluate(() => chrome.storage.local.set({ seenSubBadges: [{ id: 'g-nov', campaignId: 'c-nov', campaign: 'Goodbye November 2026', name: 'Goodbye November 2026', art: [], rewardIds: [], subs: 2, endAt: Date.now() + 86400000, scope: 'channel', at: Date.now() }] }));
+  await popup.waitForTimeout(300);
+  assert.equal(await popup.isHidden('#subs'), true, 'a stored channel badge does not show the section');
+  assert.equal(await popup.locator('#sub-list .sub-card').count(), 0);
+  await popup.evaluate(() => chrome.storage.local.remove('seenSubBadges'));
   step('Sub badges: a channel\'s own sub badge is left out, so a poll alone shows no section');
   // Two more campaigns remembered from other channels, as the poll stores them: Evolutions, with no
   // progress reported, and OSRS, its 59 minutes left known from Inventory and 20 minutes to go.

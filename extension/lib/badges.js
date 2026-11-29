@@ -330,7 +330,8 @@ export function subBadges({ state, seen, claimed }, now) {
   const keys = new Set();
   for (const b of objects(seen)) {
     const key = `${b.campaignId}/${b.id}`;
-    if (!b.id || !b.campaignId || !b.name || !(b.subs > 0) || keys.has(key)) continue;
+    // scope 'channel': a channel's own, stored by the first build (mergeSubBadges drops it at the next write).
+    if (!b.id || !b.campaignId || !b.name || !(b.subs > 0) || b.scope === 'channel' || keys.has(key)) continue;
     keys.add(key);
     if (!(now < b.endAt) || done.has(key)) continue;
     const ids = Array.isArray(b.rewardIds) ? b.rewardIds : [];
