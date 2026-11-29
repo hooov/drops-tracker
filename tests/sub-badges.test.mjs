@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   parseSubBadges, parsePageSubBadges, mergeSubBadges, parseSubProgress, mergeClaimedGroups, MAX_SEEN_SUBS, SEEN_AGAIN_MS, parseDirectory,
+  parseGlobalBadges, fetchGlobalBadges, matchGlobalBadges,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
 import { subBadges, subNeed, globalSubDrops, timeLeft } from '../extension/lib/badges.js';
@@ -251,6 +252,53 @@ test('a global sub badge from the sitewide list is left out when done, earned fo
   for (const bad of [null, 'x', { campaigns: 'x' }, { campaigns: [null, { kind: 'drop', owner: 'Twitch Gaming', id: 'c', name: 'N', endAt: T22 + 1, subDrops: [null, { id: 'd', subs: 0 }, { id: 5, subs: 1 }] }] }]) {
     assert.deepEqual(globalSubDrops(bad, T22), []);
   }
+});
+
+// hovjsyy's stored sitewide list on 2026-11-29: the five Twitch Gaming sub campaigns and Riot's, by
+// their real names (drop IDs replaced), against the real GlobalBadges answer from the same day.
+const globals = load('global-badges-2026-11-29.json');
+const listed = (name, game, owner = 'Twitch Gaming') => ({ kind: 'drop', id: `c-${name}`, name, game, owner, art: `https://static-cdn.jtvnw.net/ttv-boxart/${game.length}-120x160.jpg`, endAt: T22 + 86400000, subDrops: [{ id: `d-${name}`, subs: 1 }] });
+const live = () => ({ campaigns: [
+  listed('Warrior Jar Alexander', 'ELDEN RING'),
+  listed('OSRS Hardcore Worlds', 'Old School RuneScape'),
+  listed('Horde and Alliance Badges', 'World of Warcraft'),
+  listed('DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages'),
+  listed('Gallica Badge', 'Metaphor: ReFantazio'),
+  listed('Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games'),
+] });
+const art = (id) => `https://static-cdn.jtvnw.net/badges/v1/${id}/3`;
+
+test('global badges matched by name: four of five live ones; Gnome Plush is out of reach of its campaign name', () => {
+  const badges = parseGlobalBadges(globals);
+  const matched = matchGlobalBadges(live(), badges);
+  assert.deepEqual(matched.campaigns.map((c) => [c.name, c.badge ?? null]), [
+    ['Warrior Jar Alexander', { name: 'Warrior Jar Alexander', art: [art('a080167b-6264-404b-b9b1-e5a68348299f')] }],
+    ['OSRS Hardcore Worlds', null],
+    // Each title is in two sets; the one named after it, not the older `warcraft` one.
+    ['Horde and Alliance Badges', { name: 'Horde and Alliance Badges', art: [art('8dfb6f30-1ec1-497a-91e4-028a704b4f57'), art('59d5bb2e-0d62-4116-a6bc-79cd5afe9246')] }],
+    ['DOOM: The Dark Ages Badge', { name: 'DOOM: The Dark Ages', art: [art('80e404b7-673b-4ca8-ab69-1779f9685eec')] }],
+    ['Gallica Badge', { name: 'Gallica', art: [art('d2adf631-2045-4246-9c34-201487e809ae')] }],
+    ['Worlds - Sub Drop Pt. 2', null],
+  ]);
+  const rows = subBadges({ state: state(), seen: [], claimed: [], directory: matched }, T22);
+  const doom = rows.find((r) => r.name === 'DOOM: The Dark Ages');
+  assert.deepEqual([doom.campaign, doom.art], ['DOOM: The Dark Ages Badge', [art('80e404b7-673b-4ca8-ab69-1779f9685eec')]]);
+  const osrsRow = rows.find((r) => r.name === 'OSRS Hardcore Worlds');
+  assert.deepEqual([osrsRow.campaign, osrsRow.art[0]], ['Old School RuneScape', 'https://static-cdn.jtvnw.net/ttv-boxart/20-120x160.jpg'], 'no match: the box art stays');
+  assert.equal(rows.find((r) => r.name === 'Horde and Alliance Badges').art.length, 2);
+  // No badges read: the list is unchanged.
+  for (const none of [null, [], undefined]) assert.deepEqual(matchGlobalBadges(live(), none), live());
+  for (const bad of [null, {}, { data: { badges: null } }, { data: { badges: [] }, errors: [{ message: 'x' }] }]) assert.equal(parseGlobalBadges(bad), null);
+});
+
+test('global badges are asked signed out, and a failure gives nothing rather than throwing', async () => {
+  let sent;
+  const ok = await fetchGlobalBadges(async (url, init) => { sent = init; return new Response(JSON.stringify(globals)); });
+  assert.equal(ok.length > 0, true);
+  assert.equal(Object.keys(sent.headers).some((h) => /authorization/i.test(h)), false, 'no token');
+  assert.equal(await fetchGlobalBadges(async () => { throw new TypeError('offline'); }), null);
+  assert.equal(await fetchGlobalBadges(async () => new Response('x', { status: 500 })), null);
+  assert.equal(await fetchGlobalBadges(async () => new Response(JSON.stringify({ errors: [{ message: 'failed integrity check' }], data: { badges: null } }))), null);
 });
 
 test('timeLeft: Twitch\'s pill, days rounded up, then hours, then minutes; nothing once ended', () => {

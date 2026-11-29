@@ -1451,11 +1451,13 @@ try {
     subCampaign('e2e-doom', 'DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Twitch Gaming', 12, [['e2e-doom1', 1]]),
     subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
   ] }, rewardCampaignsAvailableToUser: [] } };
-  await popup.evaluate(async (item) => {
-    const { parseDirectory } = await import(chrome.runtime.getURL('lib/twitch.js'));
+  // Matched by name against the real GlobalBadges answer (2026-11-29), as acceptCapture does.
+  const globalsFx = loadFixture(root, 'global-badges-2026-11-29.json');
+  await popup.evaluate(async ([item, globals]) => {
+    const { parseDirectory, parseGlobalBadges, matchGlobalBadges } = await import(chrome.runtime.getURL('lib/twitch.js'));
     const now = Date.now();
-    await chrome.storage.local.set({ directory: { ...parseDirectory(item, now), at: now, triedAt: now, error: null } });
-  }, sitewideSubs);
+    await chrome.storage.local.set({ directory: matchGlobalBadges({ ...parseDirectory(item, now), at: now, triedAt: now, error: null }, parseGlobalBadges(globals)) });
+  }, [sitewideSubs, globalsFx]);
   const tabBefore = await popup.$eval('.tabs [aria-selected="true"]', (t) => t.id);
   await popup.click('#tab-badges');
   await popup.waitForFunction(() => /GTA Sub 2 Badge/.test(document.getElementById('sub-list').textContent));
@@ -1463,8 +1465,11 @@ try {
   const globalRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => [...c.querySelectorAll('p')].map((p) => p.textContent)).filter((t) => t[1] !== 'GTAVI Launch Celebration'));
   assert.deepEqual(globalRows, [
     ['OSRS Hardcore Worlds', 'Old School RuneScape', 'Subscribe or gift a sub'],
-    ['DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Subscribe or gift a sub'],
-  ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s and the watch drop left out');
+    ['DOOM: The Dark Ages', 'DOOM: The Dark Ages Badge', 'Subscribe or gift a sub'],
+  ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s and the watch drop left out; DOOM\'s badge found by name');
+  const globalArt = await popup.$$eval('#sub-list .sub-card', (list) => list.slice(0, 2).map((c) => c.querySelector('.art img')?.getAttribute('src') ?? null));
+  // OSRS: no badge has its campaign's name, so its box art (gone here: the e2e serves no image); DOOM: its badge.
+  assert.equal(globalArt[1], 'https://static-cdn.jtvnw.net/badges/v1/80e404b7-673b-4ca8-ab69-1779f9685eec/3');
   // Time left, as Twitch's pill: a day and a half reads 2D; the date in its tooltip.
   const pills = await popup.$$eval('#sub-list .sub-card .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title)]));
   assert.deepEqual(pills.slice(0, 2), [['2D', true], ['12D', true]]);

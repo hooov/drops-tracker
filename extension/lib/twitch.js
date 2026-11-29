@@ -911,6 +911,63 @@ export function parsePageSubBadges(item, now) {
   return { badges: subBadgesIn(list, now), claimed: done, listed };
 }
 
+// Every global badge, titles and images only. Answered signed out with no integrity check
+// (2026-11-29), unlike every query that names a campaign's rewards. No token is sent.
+const GLOBAL_BADGES_QUERY = 'query GlobalBadges { badges { id setID version title imageURL(size: QUADRUPLE) } }';
+const MAX_MATCHED_ART = 4; // Badges per campaign (Horde and Alliance: 2).
+
+/** Twitch's global badges ({ title, setID, art }), or null when not readable. Never throws. */
+export function parseGlobalBadges(item) {
+  const list = item?.data?.badges;
+  if (!Array.isArray(list) || errorsOf(item).length) return null;
+  return list
+    .filter((b) => typeof b?.title === 'string' && b.title && typeof b.setID === 'string')
+    .map((b) => ({ title: b.title.slice(0, MAX_NAME), setID: b.setID, art: httpsOr(b.imageURL) }))
+    .filter((b) => b.art);
+}
+
+/** The global badges, asked signed out. null on any failure: the cards then keep the box art. */
+export async function fetchGlobalBadges(fetchImpl = fetch) {
+  try {
+    const res = await send({ 'Client-ID': CLIENT_ID, 'Content-Type': 'text/plain' }, JSON.stringify({ query: GLOBAL_BADGES_QUERY }), fetchImpl);
+    return res.ok ? parseGlobalBadges(await res.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+/**
+ * The sitewide list with each sub campaign's badge guessed by name (hovjsyy, 2026-11-29), since no
+ * readable query links a badge to its campaign: the campaign's name ("Warrior Jar Alexander"), else
+ * without a trailing "Badge(s)" ("Gallica Badge"), else each side of an "and" when all match ("Horde
+ * and Alliance Badges"). A title in two sets takes the set named after it (`horde`, not the older
+ * `warcraft`). No match, no badge: "OSRS Hardcore Worlds" gives Gnome Plush, which no name reaches.
+ * Kept on the campaign as badge { name, art }. Bound: MAX_MATCHED_ART, MAX_NAME.
+ */
+export function matchGlobalBadges(directory, badges) {
+  if (!Array.isArray(directory?.campaigns) || !Array.isArray(badges) || !badges.length) return directory;
+  const byTitle = new Map();
+  for (const b of badges) {
+    const key = b.title.toLowerCase();
+    const old = byTitle.get(key);
+    if (!old || (old.setID !== slug(b.title) && b.setID === slug(b.title))) byTitle.set(key, b);
+  }
+  const find = (title) => byTitle.get(title.trim().toLowerCase());
+  const campaigns = directory.campaigns.map((c) => {
+    if (!c?.subDrops || typeof c.name !== 'string') return c;
+    const bare = c.name.replace(/\s+badges?$/i, '');
+    const one = find(c.name) || find(bare);
+    const parts = bare.split(/\s+and\s+/i);
+    const many = !one && parts.length > 1 ? parts.map(find) : [];
+    const got = one ? [one] : many.length && many.every(Boolean) ? many : [];
+    if (!got.length) return c;
+    return { ...c, badge: { name: one ? one.title : c.name, art: got.map((b) => b.art).slice(0, MAX_MATCHED_ART) } };
+  });
+  return { ...directory, campaigns };
+}
+
 /**
  * Stored sub badges with fresh ones replacing their own, never dropped for being absent. A chest
  * read from the page (with its pool) is not replaced by none: ChannelDropsCampaigns cannot see it.

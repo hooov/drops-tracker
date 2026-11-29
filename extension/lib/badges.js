@@ -338,7 +338,8 @@ export function globalSubDrops(directory, now) {
     if (c.kind !== 'drop' || c.owner !== GLOBAL_SUB_OWNER || typeof c.id !== 'string' || !c.name || !(now < c.endAt)) continue;
     for (const d of objects(c.subDrops)) {
       if (typeof d.id !== 'string' || !d.id || !(d.subs > 0)) continue;
-      out.push({ key: `${c.id}/${d.id}`, campaignId: c.id, campaign: c.name, game: c.game, art: c.art, subs: d.subs, endAt: c.endAt });
+      const badge = typeof c.badge?.name === 'string' && c.badge.name ? c.badge : null; // twitch.js matchGlobalBadges.
+      out.push({ key: `${c.id}/${d.id}`, campaignId: c.id, campaign: c.name, game: c.game, art: c.art, badge, subs: d.subs, endAt: c.endAt });
     }
   }
   return out;
@@ -397,12 +398,15 @@ export function subBadges({ state, seen, claimed, directory }, now) {
     keys.add(g.key);
     if (done.has(g.key)) continue;
     const ch = live.find((s) => runs(s, g.campaignId));
-    const art = httpsOr(g.art);
+    // The badge guessed by name from Twitch's global badges, else the game's box art.
+    const badgeArt = (Array.isArray(g.badge?.art) ? g.badge.art : []).map(httpsOr).filter(Boolean);
+    const box = httpsOr(g.art);
+    const name = g.badge?.name || g.campaign;
     out.push({
       id: g.key,
-      name: g.campaign,
-      art: art ? [art] : [],
-      campaign: g.game && g.game !== g.campaign ? g.game : '',
+      name,
+      art: badgeArt.length ? badgeArt : box ? [box] : [],
+      campaign: name !== g.campaign ? g.campaign : g.game && g.game !== g.campaign ? g.game : '',
       need: subNeed(g.subs),
       subs: g.subs,
       endAt: g.endAt,

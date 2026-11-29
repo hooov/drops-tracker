@@ -326,7 +326,10 @@ The global ones also come from the saved sitewide list (storage `directory`, `su
 drop ID and sub count, at most `MAX_SUB_DROPS`), with no channel opened: `globalSubDrops()` in badges.js,
 owner "Twitch Gaming" only (hovjsyy, 2026-11-29; a heuristic, since that list names no reward, so a
 Twitch Gaming sub emote would show too). That list has no badge name or art, so the card shows the
-campaign, its game and the game's box art. A drop's ID is its reward group's ID, so once a channel shows
+campaign, its game and the game's box art, unless Twitch's global badges (`GlobalBadges`, asked signed out
+when the list is saved, `fetchGlobalBadges()`; a failure only leaves the box art) have one by the
+campaign's name (`matchGlobalBadges()`, kept as the campaign's `badge`: DOOM, Gallica, Warrior Jar,
+Horde and Alliance on 2026-11-29; never Gnome Plush). A drop's ID is its reward group's ID, so once a channel shows
 the badge (same campaign/group key) the seen entry replaces that row with the badge's name and art. The
 section shows when either source has one.
 
