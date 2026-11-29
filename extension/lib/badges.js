@@ -306,6 +306,18 @@ export function closeFirst(rows, state) {
   return `Close ${stream.displayName || stream.login} first: Twitch counts one channel at a time.`;
 }
 
+/**
+ * Time left on a sub badge, the way Twitch's own Sub Drops card shows it ("2D", hovjsyy's screenshot,
+ * 2026-11-29): whole days rounded up, then hours, then minutes. How Twitch rounds is not known.
+ */
+export function timeLeft(end, now) {
+  const ms = end - now;
+  if (!(ms > 0)) return '';
+  if (ms >= 86400000) return `${Math.ceil(ms / 86400000)}D`;
+  if (ms >= 3600000) return `${Math.ceil(ms / 3600000)}H`;
+  return `${Math.ceil(ms / 60000)}M`;
+}
+
 /** What a sub badge asks for. Twitch counts a gifted sub the same as a bought one. */
 export const subNeed = (n) => `Subscribe or gift ${n === 1 ? 'a sub' : `${n} subs`}`;
 
@@ -400,7 +412,8 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   }
   return out
     .sort((a, b) => a.subs - b.subs || byEnd(a, b))
-    .map(({ subs, endAt, ...shown }) => shown);
+    // left: the pill ("2D"); ends: its tooltip, the date.
+    .map(({ subs, endAt, ...shown }) => ({ ...shown, left: timeLeft(endAt, now), ends: endsText(endAt, now) }));
 }
 
 /** Why the saved list could not be loaded, worded for this tab, which has its own button. */

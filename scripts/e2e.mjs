@@ -1465,6 +1465,9 @@ try {
     ['OSRS Hardcore Worlds', 'Old School RuneScape', 'Subscribe or gift a sub'],
     ['DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Subscribe or gift a sub'],
   ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s and the watch drop left out');
+  // Time left, as Twitch's pill: a day and a half reads 2D; the date in its tooltip.
+  const pills = await popup.$$eval('#sub-list .sub-card .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title)]));
+  assert.deepEqual(pills.slice(0, 2), [['2D', true], ['12D', true]]);
   // Each links to its game's category, where a channel to sub on is found.
   const subLinks = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => { const a = c.querySelector('.dir-links a'); return a && [a.textContent, a.href, a.target]; }));
   assert.deepEqual(subLinks.slice(0, 2), [

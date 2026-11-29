@@ -9,7 +9,7 @@ import {
   parseSubBadges, parsePageSubBadges, mergeSubBadges, parseSubProgress, mergeClaimedGroups, MAX_SEEN_SUBS, SEEN_AGAIN_MS, parseDirectory,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
-import { subBadges, subNeed, globalSubDrops } from '../extension/lib/badges.js';
+import { subBadges, subNeed, globalSubDrops, timeLeft } from '../extension/lib/badges.js';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 const cc = load('channel-campaigns-2026-11-19.json').answer; // GTAVI and Foxtrot's own badge.
@@ -221,6 +221,7 @@ test('global sub badges come from the sitewide list, without opening a channel',
   assert.deepEqual(subBadges({ state: state(), seen: [], claimed: [], directory }, T22), [{
     id: `${OSRS_SUB}/${PLUSH_GROUP}`, name: 'OSRS Hardcore Worlds', art: [BOX], campaign: 'Old School RuneScape', need: 'Subscribe or gift a sub', open: null,
     browse: { label: 'Browse Old School RuneScape', href: 'https://www.twitch.tv/directory/game/Old%20School%20RuneScape' },
+    left: '9D', ends: 'ends Nov 30',
   }]);
 });
 
@@ -252,7 +253,19 @@ test('a global sub badge from the sitewide list is left out when done, earned fo
   }
 });
 
+test('timeLeft: Twitch\'s pill, days rounded up, then hours, then minutes; nothing once ended', () => {
+  const end = Date.parse('2026-11-30T23:59:59.999Z'); // GnomePlush's end.
+  assert.equal(timeLeft(end, Date.parse('2026-11-29T12:00:00Z')), '2D', 'a day and a half reads 2D');
+  assert.equal(timeLeft(end, end - 86400000), '1D');
+  assert.equal(timeLeft(end, end - 86400000 + 1), '24H');
+  assert.equal(timeLeft(end, end - 5 * 3600000 + 1), '5H');
+  assert.equal(timeLeft(end, end - 3600000 + 1), '60M');
+  assert.equal(timeLeft(end, end - 1), '1M');
+  assert.equal(timeLeft(end, end), '');
+  assert.equal(timeLeft(NaN, end), '', 'never "NaND"');
+});
+
 test('stored entries of any shape never throw and never show half a row', () => {
   const rows = subBadges({ state: null, seen: [null, 1, {}, { id: 'a', campaignId: 'c', name: 'N', subs: 0, endAt: T22 + 1 }, { id: 'b', campaignId: 'c', name: 'M', subs: 2, endAt: T22 + 1, art: ['javascript:alert(1)', 'https://x/y.png'] }], claimed: 'x' }, T22);
-  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null, browse: null }]);
+  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null, browse: null, left: '1M', ends: 'ends in 1m' }]);
 });

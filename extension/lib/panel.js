@@ -755,7 +755,8 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         art.append(img);
       }
       const text = el('div', 'card-text');
-      text.append(el('p', 'strong ellipsis', r.name));
+      // Wraps, not cut: the time-left pill takes width a long name needs.
+      text.append(el('p', 'strong name', r.name));
       if (r.campaign) text.append(el('p', 'sub ellipsis', r.campaign));
       if (r.art.length > 1) {
         const pool = el('div', 'pool');
@@ -769,6 +770,11 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         text.append(pool);
       }
       top.append(art, text);
+      if (r.left) {
+        const pill = el('span', 'left-pill', r.left);
+        pill.title = r.ends.charAt(0).toUpperCase() + r.ends.slice(1);
+        top.append(pill);
+      }
       if (r.open) {
         const a = el('a', 'link open', 'Open');
         a.href = r.open.href;

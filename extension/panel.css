@@ -95,7 +95,10 @@ button.link { padding: 0; }
 .sub-list { margin-top: 8px; }
 .sub-card .art img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .sub-card .open { flex: none; align-self: flex-start; }
+/* Time left, as Twitch's Sub Drops card shows it: a yellow pill top right. */
+.sub-card .left-pill { flex: none; align-self: flex-start; margin-left: auto; padding: 1px 6px; border-radius: 4px; background: var(--dt-warn); color: #0e0e10; font-size: 12px; font-weight: 700; line-height: 18px; }
 .sub-card .need { margin-top: 4px; }
+.sub-card .name { overflow-wrap: anywhere; }
 .sub-card .pool { display: flex; gap: 4px; margin-top: 4px; }
 .sub-card .pool img { width: 18px; height: 18px; }
 
