@@ -236,21 +236,28 @@ export function parseRewards(inventory, errors = []) {
  * own Inventory page: 140 rewards, each with its campaign and group ID; Horde and Alliance Badge under
  * the sitewide sub drop's own campaign and drop ID). For the Sub badges list only (tracker state
  * subEarned): a sub badge whose group is here is done. CLAIMED or CLAIMABLE, as for the reward
- * inventory's sub groups. null (keep the last list) when the field is missing, fails, or has an error
+ * inventory's sub groups. BadgeCollectionEarnedRewards gives the same list with neither a status nor a
+ * group on its nodes, only the campaign and the reward (item), and Twitch's Inventory page shows each
+ * as earned (same HAR): there, being listed is being earned, and the reward ID stands in for the group
+ * (badges.js subBadges joins on either). Each entry: { campaignId, id: group ID or null, rewardId or null }.
+ * null (keep the last list) when the field is missing, fails, or has an error
  * of its own: a partial list would bring back rows already proven done. Bound: MAX_EARNED_GROUPS,
- * one per group; a cut list only leaves rows listed.
+ * one per group (per reward when no group is given); a cut list only leaves rows listed.
  */
 export function parseEarnedGroups(inventory, errors = []) {
   const edges = inventory?.earnedDropRewards?.edges;
   if (!Array.isArray(edges) || errors.some((e) => !Array.isArray(e?.path) || e.path[2] === 'earnedDropRewards')) return null;
+  const text = (v) => (typeof v === 'string' && v ? v.slice(0, MAX_TEXT) : null);
   const out = new Map();
   for (const x of edges) {
     const n = x?.node;
-    const campaignId = n?.campaign?.id;
-    const id = n?.group?.id;
-    if (typeof campaignId !== 'string' || !campaignId || typeof id !== 'string' || !id) continue;
-    if (!['CLAIMED', 'CLAIMABLE'].includes(n.status)) continue;
-    out.set(claimKey(campaignId, id), { campaignId, id });
+    const campaignId = text(n?.campaign?.id);
+    const id = text(n?.group?.id);
+    const rewardId = text(n?.item?.id);
+    if (!campaignId || (!id && !rewardId)) continue;
+    if (n.status !== undefined && !['CLAIMED', 'CLAIMABLE'].includes(n.status)) continue;
+    const key = id ? claimKey(campaignId, id) : `reward:${claimKey(campaignId, rewardId)}`;
+    if (!out.has(key)) out.set(key, { campaignId, id, rewardId });
     if (out.size >= MAX_EARNED_GROUPS) break;
   }
   return [...out.values()];

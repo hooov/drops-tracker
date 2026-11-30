@@ -4,11 +4,14 @@ import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from '
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
 import { logEntry, addMinute } from './lib/minutelog.js';
 import { extractOps, addPageOps, pageKind, MAX_PAGE_OPS } from './lib/pageops.js';
-import { earnedDue } from './lib/badges.js';
+import { earnedDue, EARNED_EVERY_MS, EARNED_OPEN_MS } from './lib/badges.js';
 
 // When Twitch's earned rewards were last asked (badges.js earnedDue), tried or not, so a failing ask
 // is not repeated every poll. One number; a new service worker asks again at its first poll.
 let earnedAskedAt = null;
+// The Badges tab was opened (message 'earned'): the next poll asks with EARNED_OPEN_MS's gap. One flag,
+// cleared by that poll.
+let earnedWanted = false;
 
 const ALARM = 'poll';
 const MAX_TABS = 20;
@@ -224,7 +227,8 @@ async function observe(prev) {
     // after a window it read has ended.
     const askRewards = rewardsDue(prev, Date.now());
     // Earned rewards, for the Sub badges list, while the sitewide list has a global sub badge.
-    const askEarned = earnedDue(directory, earnedAskedAt, Date.now());
+    const askEarned = earnedDue(directory, earnedAskedAt, Date.now(), earnedWanted ? EARNED_OPEN_MS : EARNED_EVERY_MS);
+    earnedWanted = false;
     if (askEarned) earnedAskedAt = Date.now();
     const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards, askEarned });
     await saveWorkingHashes(snap.working);
@@ -514,6 +518,16 @@ function rememberSubs(fresh, claims, forget) {
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === 'poll') {
     (msg.soon === true ? pollSoon() : poll()).then(reply, () => reply(null));
+    return true;
+  }
+  // The Badges tab opened: earned rewards now, for its Sub badges list, unless asked within a minute.
+  // A poll, so the answer lands in state like any other; pollSoon caps the extra polls.
+  if (msg?.type === 'earned') {
+    chrome.storage.local.get('directory').then(({ directory }) => {
+      if (!earnedDue(directory, earnedAskedAt, Date.now(), EARNED_OPEN_MS)) return null;
+      earnedWanted = true;
+      return pollSoon();
+    }).then(() => reply(true), () => reply(false));
     return true;
   }
   if (msg?.type === 'directory') {

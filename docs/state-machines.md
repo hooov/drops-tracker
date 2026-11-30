@@ -337,12 +337,16 @@ A row is left out when its campaign has ended, its BADGE is in the owned list, o
 with it: storage `subClaimed` (the page's answer: CLAIMED or CLAIMABLE, or `nextEligibleAt` ahead, kept
 until then; a later answer takes a flag back, and another account or a sign-out removes the key) or
 `state.subSeen` (the reward inventory's sub groups, same rule, forgotten with the account), or
-`state.subEarned` (`earnedDropRewards`: the campaign and group of each reward earned, CLAIMED or
-CLAIMABLE, at most `MAX_EARNED_GROUPS`; from Inventory when its hash returns it, which the pinned ones
-do not, else from `BadgeCollectionEarnedRewards`, asked on its own while the sitewide list has a global
-sub badge, at most every `EARNED_EVERY_MS` (`earnedDue()`, last ask in memory in background.js), capped
-at 4s; a missing or failed list keeps the last one; forgotten with the account). The last is the only one that reaches a sitewide row, which has no reward
-ID for the owned list (Horde and Alliance, 2026-11-29). Anything unknown keeps it listed. Order: fewest subs, then soonest end. Open goes to
+`state.subEarned` (`earnedDropRewards`: the campaign, and the group or else the reward, of each reward
+earned, CLAIMED or CLAIMABLE or with no status, at most `MAX_EARNED_GROUPS`; from Inventory when its
+hash returns it, which the pinned ones do not, else from `BadgeCollectionEarnedRewards`, whose nodes
+have no group and no status, asked on its own while the sitewide list has a global sub badge, at most
+every `EARNED_EVERY_MS`, or `EARNED_OPEN_MS` when the Badges tab opens (panel message `earned`, which
+flags the next poll and calls `pollSoon()`) (`earnedDue()`, last ask in memory in background.js), capped
+at 4s; a missing or failed list keeps the last one; forgotten with the account). A row is done by it
+when its campaign/group is listed, when one of its reward IDs is (a seen badge), or when its campaign
+has an earned reward and the sitewide list gives that campaign one drop. The last is the only one that
+reaches a sitewide row, which has no reward ID for the owned list (Horde and Alliance, 2026-11-29). Anything unknown keeps it listed. Order: fewest subs, then soonest end. Open goes to
 an open, live channel whose lists carry the campaign, the only channel known, since none is stored;
 with none, no link. The section is hidden until a badge has been seen or the sitewide list has a global
 one, and says "None left among the badges seen so far." when all are gone.

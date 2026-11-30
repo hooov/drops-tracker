@@ -347,14 +347,17 @@ export function globalSubDrops(directory, now) {
 
 // How often the earned rewards are asked while a global sub badge row could show (background.js).
 export const EARNED_EVERY_MS = 15 * 60000;
+// The gap instead when the Badges tab is opened (hovjsyy, 2026-11-29: "instantly check when I open the
+// badges tab"), so flipping tabs asks at most once a minute.
+export const EARNED_OPEN_MS = 60000;
 
 /**
  * Whether to ask Twitch's earned rewards this poll: the sitewide list has a global sub drop that has
- * not ended, and the last ask (askedAt, success or not) is EARNED_EVERY_MS old or there was none.
+ * not ended, and the last ask (askedAt, success or not) is `every` old or there was none.
  */
-export function earnedDue(directory, askedAt, now) {
+export function earnedDue(directory, askedAt, now, every = EARNED_EVERY_MS) {
   if (!globalSubDrops(directory, now).length) return false;
-  return !(now - askedAt < EARNED_EVERY_MS);
+  return !(now - askedAt < every);
 }
 
 /**
@@ -373,10 +376,16 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   for (const g of objects(state?.subSeen?.groups)) {
     if (['CLAIMED', 'CLAIMABLE'].includes(g.status) || now < g.nextEligibleAt) done.add(`${g.campaignId}/${g.id}`);
   }
-  // Earned, from Inventory's earnedDropRewards (parseEarnedGroups): Horde and Alliance on 2026-11-29.
-  for (const g of objects(state?.subEarned?.groups)) {
-    if (typeof g.campaignId === 'string' && typeof g.id === 'string') done.add(`${g.campaignId}/${g.id}`);
-  }
+  // Earned, from Twitch's earnedDropRewards (parseEarnedGroups): Horde and Alliance on 2026-11-29.
+  // Inventory's names the group; BadgeCollectionEarnedRewards' only the campaign and the reward, so a
+  // row is also done when one of its rewards is earned, or when its campaign has an earned reward and
+  // the sitewide list says that campaign has one drop, this one (all of 2026-11-29's global ones).
+  const earned = objects(state?.subEarned?.groups).filter((g) => typeof g.campaignId === 'string');
+  for (const g of earned) if (typeof g.id === 'string') done.add(`${g.campaignId}/${g.id}`);
+  const earnedRewards = new Set(earned.map((g) => g.rewardId).filter((id) => typeof id === 'string'));
+  const earnedIn = new Set(earned.map((g) => g.campaignId));
+  const oneDrop = new Set(objects(directory?.campaigns).filter((c) => c.drops === 1).map((c) => c.id));
+  const earnedHere = (campaignId, rewardIds) => rewardIds.some((id) => earnedRewards.has(id)) || (earnedIn.has(campaignId) && oneDrop.has(campaignId));
   const live = objects(state?.streams).filter((s) => typeof s.login === 'string' && LOGIN.test(s.login) && !['offline', 'unknown'].includes(s.channelState));
   const runs = (s, id) => (s.campaignIds || []).includes(id) || objects(s.badges).some((b) => b.id === id);
   const out = [];
@@ -396,6 +405,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
     if (!(now < b.endAt) || done.has(key)) continue;
     const ids = Array.isArray(b.rewardIds) ? b.rewardIds : [];
     if (ids.length && ids.every((id) => rewardOwned(state, id, now) === true)) continue;
+    if (earnedHere(b.campaignId, ids)) continue;
     const ch = live.find((s) => runs(s, b.campaignId));
     out.push({
       id: key,
@@ -413,7 +423,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   for (const g of globalSubDrops(directory, now)) {
     if (keys.has(g.key)) continue;
     keys.add(g.key);
-    if (done.has(g.key)) continue;
+    if (done.has(g.key) || earnedHere(g.campaignId, [])) continue;
     const ch = live.find((s) => runs(s, g.campaignId));
     // The badge guessed by name from Twitch's global badges, else the game's box art.
     const badgeArt = (Array.isArray(g.badge?.art) ? g.badge.art : []).map(httpsOr).filter(Boolean);

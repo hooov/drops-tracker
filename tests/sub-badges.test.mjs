@@ -10,7 +10,7 @@ import {
   parseGlobalBadges, fetchGlobalBadges, matchGlobalBadges, parseInventory, parseEarnedGroups, MAX_EARNED_GROUPS, fetchSnapshot,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
-import { subBadges, subNeed, globalSubDrops, timeLeft, earnedDue, EARNED_EVERY_MS } from '../extension/lib/badges.js';
+import { subBadges, subNeed, globalSubDrops, timeLeft, earnedDue, EARNED_EVERY_MS, EARNED_OPEN_MS } from '../extension/lib/badges.js';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 const cc = load('channel-campaigns-2026-11-19.json').answer; // GTAVI and Foxtrot's own badge.
@@ -354,7 +354,9 @@ test('earned groups: unknown is never "none", and only CLAIMED or CLAIMABLE coun
   assert.equal(status('CLAIMED'), 1);
   assert.equal(status('CLAIMABLE'), 1);
   assert.equal(status('EXPIRED'), 0);
-  assert.equal(status(undefined), 0);
+  assert.equal(status('ABANDONED'), 0);
+  assert.equal(status(undefined), 1, 'BadgeCollectionEarnedRewards gives no status: listed is earned');
+  assert.equal(parseEarnedGroups({ earnedDropRewards: { edges: [{ node: { campaign: { id: 'c' } } }] } }).length, 0, 'neither group nor reward');
   assert.deepEqual(parseEarnedGroups({ earnedDropRewards: { edges: [null, {}, { node: { status: 'CLAIMED', campaign: { id: 5 }, group: { id: 'g' } } }] } }), []);
   const many = Array.from({ length: MAX_EARNED_GROUPS + 10 }, (_, i) => ({ node: { status: 'CLAIMED', campaign: { id: 'c' }, group: { id: `g${i}` } } }));
   assert.equal(parseEarnedGroups({ earnedDropRewards: { edges: many } }).length, MAX_EARNED_GROUPS);
@@ -368,7 +370,7 @@ test('earned groups: unknown is never "none", and only CLAIMED or CLAIMABLE coun
 // (2026-11-29: no earned groups stored after a good poll). Twitch's Inventory page also sends
 // BadgeCollectionEarnedRewards, which answered with the same list (same HAR).
 test('earned rewards are asked on their own when Inventory lacks them, and only when due', async () => {
-  const earnedAnswer = { data: { currentUser: { id: '0', inventory: { earnedDropRewards: structuredClone(earnedCapture.inventory.data.currentUser.inventory.earnedDropRewards) } } } };
+  const earnedAnswer = structuredClone(earnedCapture.badgeCollection);
   const fake = (answer) => {
     const asked = [];
     const f = async (_url, init) => {
@@ -385,7 +387,7 @@ test('earned rewards are asked on their own when Inventory lacks them, and only 
   const got = fake(earnedAnswer);
   const snap = await fetchSnapshot('tok', [], got.f, {}, { askEarned: true });
   assert.deepEqual(got.asked, ['Inventory', 'BadgeCollectionEarnedRewards']);
-  assert.ok(snap.earned.some((g) => g.campaignId === HORDE && g.id === HORDE_GROUP));
+  assert.ok(snap.earned.some((g) => g.campaignId === HORDE));
   const notDue = fake(earnedAnswer);
   assert.equal((await fetchSnapshot('tok', [], notDue.f, {}, {})).earned, null);
   assert.deepEqual(notDue.asked, ['Inventory'], 'not asked when not due');
@@ -401,7 +403,36 @@ test('earned rewards are asked on their own when Inventory lacks them, and only 
   assert.equal(earnedDue(directory, T29 - EARNED_EVERY_MS + 1000, T29), false);
   assert.equal(earnedDue(directory, T29 - EARNED_EVERY_MS, T29), true);
   assert.equal(earnedDue(null, null, T29), false);
+  // The Badges tab opened: a minute's gap instead (background.js 'earned').
+  assert.equal(earnedDue(directory, T29 - EARNED_OPEN_MS, T29, EARNED_OPEN_MS), true);
+  assert.equal(earnedDue(directory, T29 - EARNED_OPEN_MS + 1000, T29, EARNED_OPEN_MS), false);
+  assert.equal(earnedDue(null, null, T29, EARNED_OPEN_MS), false, 'no global sub badge: nothing to ask for');
   assert.equal(earnedDue(directory, null, Date.parse('2026-12-02T00:00:00Z')), false, 'ended');
+});
+
+// After 5f948fe hovjsyy's Brave still listed Horde and Alliance: the ask worked, but its nodes have no
+// group and no status (only the campaign and the reward), so every one was skipped and an empty list
+// stored. Twitch's Inventory page shows each of them as earned.
+test('BadgeCollectionEarnedRewards\' own answer leaves out the global and the seen badges it lists', async () => {
+  const answer = structuredClone(earnedCapture.badgeCollection);
+  assert.ok(answer.data.currentUser.inventory.earnedDropRewards.edges.every((x) => x.node.status === undefined && x.node.group === undefined), 'the shape captured');
+  const f = async (_url, init) => new Response(JSON.stringify(JSON.parse(init.body).map((o) => (o.operationName === 'Inventory'
+    ? { data: { currentUser: { inventory: { dropCampaignsInProgress: [], gameEventDrops: [] } } } } : answer))));
+  const snap = await fetchSnapshot('tok', [], f, {}, { askEarned: true });
+  assert.equal(snap.earned.length, 4, 'one per reward when no group is given');
+
+  const directory = parseDirectory({ data: { currentUser: { dropCampaigns: [structuredClone(earnedCapture.horde)] } } }, T29);
+  const obs = { campaigns: [], rewards: { ids: [], complete: true }, session: null, sessions: [], streams: [] };
+  const s = update(update(undefined, obs, T29), { ...obs, subEarned: snap.earned }, T29);
+  assert.deepEqual(subBadges({ state: s, seen: [], claimed: [], directory }, T29), [], 'Horde and Alliance: its campaign has one drop');
+  // A campaign with more drops than this one: an earned reward there could be another drop's.
+  const two = structuredClone(directory);
+  two.campaigns.find((c) => c.id === HORDE).drops = 2;
+  assert.deepEqual(names(subBadges({ state: s, seen: [], claimed: [], directory: two }, T29)), ['Horde and Alliance Badges']);
+  // A badge seen on a channel: its own reward ID is in the list (GnomePlush, OSRS's campaign).
+  const gnome = { id: 'cb6a58a2-e350-11f1-90f7-0a58a9feac02', campaignId: '1f04121b-9c6b-4ae8-bdd5-9833c96a64ae', name: 'RuneScape GnomePlush', subs: 1, endAt: T29 + 86400000, rewardIds: ['b497eb8f-e34f-11f1-bff9-0a58a9feac02'] };
+  assert.deepEqual(names(subBadges({ state: update(undefined, obs, T29), seen: [gnome], claimed: [], directory: two }, T29)), ['RuneScape GnomePlush', 'Horde and Alliance Badges']);
+  assert.deepEqual(names(subBadges({ state: s, seen: [gnome], claimed: [], directory: two }, T29)), ['Horde and Alliance Badges']);
 });
 
 test('stored entries of any shape never throw and never show half a row', () => {

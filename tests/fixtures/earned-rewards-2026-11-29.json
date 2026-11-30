@@ -1,5 +1,5 @@
 {
- "note": "Captured 2026-11-29 from twitch.tv/drops/inventory and /drops/campaigns (hovjsyy's HAR, signed in). inventory: Twitch's own Inventory answer (hash 5327cc77..., fetchRewardCampaigns true), earnedDropRewards trimmed to 4 of 140 edges, gameEventDropsConnection emptied, dropCampaignsInProgress emptied, user ID replaced. horde: the Horde and Alliance Badges campaign from ViewerDropsDashboard the same minute; its sub drop ID is the earned edges' group ID.",
+ "note": "Captured 2026-11-29 from twitch.tv/drops/inventory and /drops/campaigns (hovjsyy's HAR, signed in). inventory: Twitch's own Inventory answer (hash 5327cc77..., fetchRewardCampaigns true), earnedDropRewards trimmed to 4 of 140 edges, gameEventDropsConnection emptied, dropCampaignsInProgress emptied, user ID replaced. horde: the Horde and Alliance Badges campaign from ViewerDropsDashboard the same minute; its sub drop ID is the earned edges' group ID. badgeCollection: Twitch's own BadgeCollectionEarnedRewards answer (hash e50adec0..., no variables, same HAR), edges trimmed to 4 of 140: no status and no group on its nodes, only the campaign and the reward (item).",
  "inventory": {
   "data": {
    "currentUser": {
@@ -176,5 +176,98 @@
    }
   ],
   "__typename": "DropCampaign"
+ },
+ "badgeCollection": {
+  "data": {
+   "currentUser": {
+    "id": "0",
+    "inventory": {
+     "earnedDropRewards": {
+      "edges": [
+       {
+        "node": {
+         "id": "b497eb8f-e34f-11f1-bff9-0a58a9feac02",
+         "campaign": {
+          "id": "1f04121b-9c6b-4ae8-bdd5-9833c96a64ae",
+          "__typename": "DropsCampaign"
+         },
+         "item": {
+          "id": "b497eb8f-e34f-11f1-bff9-0a58a9feac02",
+          "name": "RuneScape GnomePlush",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/61485d82-616b-44c0-9130-a38736009910.png",
+          "pool": null,
+          "__typename": "DropsReward"
+         },
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       },
+       {
+        "node": {
+         "id": "3a6ee97e-d6eb-11f1-a83f-0a58a9feac02",
+         "campaign": {
+          "id": "3e27da93-de21-4977-91db-e889991c7ff1",
+          "__typename": "DropsCampaign"
+         },
+         "item": {
+          "id": "3a6ee97e-d6eb-11f1-a83f-0a58a9feac02",
+          "name": "Alliance Badge",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/4db8b910-8e27-4484-9ffd-ebe8940b2817.png",
+          "pool": null,
+          "__typename": "DropsReward"
+         },
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       },
+       {
+        "node": {
+         "id": "e0cbe407-d6ea-11f1-96c0-0a58a9feac02",
+         "campaign": {
+          "id": "3e27da93-de21-4977-91db-e889991c7ff1",
+          "__typename": "DropsCampaign"
+         },
+         "item": {
+          "id": "e0cbe407-d6ea-11f1-96c0-0a58a9feac02",
+          "name": "Horde Badge",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/a3a4f577-529a-41d0-9021-1ce261bd977e.png",
+          "pool": null,
+          "__typename": "DropsReward"
+         },
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       },
+       {
+        "node": {
+         "id": "85f08985-dc33-11f1-979b-0a58a9feac02",
+         "campaign": {
+          "id": "06d7e4d2-74a8-45f2-8a46-428186ed6560",
+          "__typename": "DropsCampaign"
+         },
+         "item": {
+          "id": "85f08985-dc33-11f1-979b-0a58a9feac02",
+          "name": "Devil Dinosaur Spray",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/6a00867e-ae5a-420c-905e-d0d3e46ad803.png",
+          "pool": null,
+          "__typename": "DropsReward"
+         },
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       }
+      ],
+      "__typename": "EarnedDropRewardConnection"
+     },
+     "__typename": "Inventory"
+    },
+    "__typename": "User"
+   }
+  },
+  "extensions": {
+   "durationMilliseconds": 154,
+   "requestID": "01M8MVVYSBH54FS1MZCF7XER7X",
+   "operationName": "BadgeCollectionEarnedRewards"
+  }
  }
 }

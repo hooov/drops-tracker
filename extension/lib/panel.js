@@ -506,6 +506,8 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     $('foot-link').href = all ? CAMPAIGNS_PAGE : 'https://www.twitch.tv/drops/inventory';
     if (name === 'badges') {
       redrawBadges();
+      // Earned rewards asked now, so an owned sub badge leaves the list (background.js 'earned').
+      chrome.runtime.sendMessage({ type: 'earned' }).catch(() => {});
       chrome.storage.local.get(['directory', 'seenBadges', 'claimedGroups', 'seenSubBadges', 'subClaimed']).then((r) => {
         directory = r.directory ?? directory;
         keepBadges(r.seenBadges, r.claimedGroups);

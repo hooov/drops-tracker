@@ -191,7 +191,8 @@ try {
             // A sub badge earned (Horde, as in hovjsyy's Inventory page on 2026-11-29), whose sitewide
             // row the Sub badges step below must leave out.
             self.__earnedAsks = (self.__earnedAsks ?? 0) + 1;
-            return { data: { currentUser: { id: '0', inventory: { earnedDropRewards: { edges: [{ node: { id: 'e2e-horde-r', item: { id: 'e2e-horde-r', distributionType: 'BADGE', name: 'Horde Badge' }, campaign: { id: 'e2e-horde' }, group: { id: 'e2e-horde1' }, status: 'CLAIMED', earnedAt: '2026-11-06T00:48:42.515Z' } }] } } } } };
+            // Its nodes as captured: the campaign and the reward only, no group and no status.
+            return { data: { currentUser: { id: '0', inventory: { earnedDropRewards: { edges: [{ node: { id: 'e2e-horde-r', campaign: { id: 'e2e-horde', __typename: 'DropsCampaign' }, item: { id: 'e2e-horde-r', name: 'Horde Badge', thumbnailURL: 'https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/e2e.png', pool: null, __typename: 'DropsReward' }, __typename: 'EarnedDropReward' } }], __typename: 'EarnedDropRewardConnection' }, __typename: 'Inventory' }, __typename: 'User' } } };
           case 'VideoPlayerStreamInfoOverlayChannel':
             return { data: { user: v.channel === 'bravo' ? fixtures.channelBravo : fixtures.channelAlpha } };
           case 'DropsHighlightService_AvailableDrops':
@@ -1414,6 +1415,10 @@ try {
     rewards: [{ id: 'subchest', name: 'GTA Sub Badge Chest', distributionType: 'POOL', pool: { id: 'subpool', rewards: [0, 1, 2].map((i) => ({ id: `sb${i}`, name: `Sub badge ${i}`, distributionType: 'BADGE', thumbnailURL: `https://static-cdn.jtvnw.net/badges/v1/e2e-sub${i}/3` })) } }],
     self: { status: n === 1 ? 'CLAIMED' : 'IN_PROGRESS', nextEligibleAt: null },
   })));
+  // The chests' pool art, served: unserved, these made-up URLs went to the real CDN, failed and removed
+  // themselves, so counting them raced that round trip (lost once the Badges tab opened earlier).
+  const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  await ctx.route('https://static-cdn.jtvnw.net/badges/v1/e2e-sub*/**', (r) => r.fulfill({ contentType: 'image/png', body: PIXEL }));
   await ctx.route('https://gql.twitch.tv/**', (r) => {
     if (!r.request().postData()?.includes('E2EOtherOperation')) return r.fallback();
     return r.fulfill({ headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify(dayAnswer) });
@@ -1467,14 +1472,15 @@ try {
     const now = Date.now();
     await chrome.storage.local.set({ directory: matchGlobalBadges({ ...parseDirectory(item, now), at: now, triedAt: now, error: null }, parseGlobalBadges(globals)) });
   }, [sitewideSubs, globalsFx]);
-  // Now a global sub badge is listed, so the next poll asks the earned rewards: Horde is earned.
-  await poll();
-  await until(popup, async () => (await chrome.storage.local.get('state')).state.subEarned?.groups?.length === 1);
-  assert.deepEqual((await state()).subEarned.groups, [{ campaignId: 'e2e-horde', id: 'e2e-horde1' }], 'earned groups kept from the poll');
-  await poll();
-  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'not asked again within EARNED_EVERY_MS');
+  // Now a global sub badge is listed, and opening the Badges tab asks the earned rewards at once, with
+  // no poll of ours (hovjsyy, 2026-11-29): Horde is earned.
   const tabBefore = await popup.$eval('.tabs [aria-selected="true"]', (t) => t.id);
   await popup.click('#tab-badges');
+  await until(popup, async () => (await chrome.storage.local.get('state')).state.subEarned?.groups?.length === 1);
+  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'asked when the Badges tab opened');
+  assert.deepEqual((await state()).subEarned.groups, [{ campaignId: 'e2e-horde', id: null, rewardId: 'e2e-horde-r' }], 'earned rewards kept from the poll');
+  await poll();
+  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'not asked again within EARNED_EVERY_MS');
   await popup.waitForFunction(() => /GTA Sub 2 Badge/.test(document.getElementById('sub-list').textContent));
   await popup.waitForFunction(() => /OSRS Hardcore Worlds/.test(document.getElementById('sub-list').textContent));
   const globalRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => [...c.querySelectorAll('p')].map((p) => p.textContent)).filter((t) => t[1] !== 'GTAVI Launch Celebration'));
@@ -1508,6 +1514,11 @@ try {
   await popup.locator('#view-badges').screenshot({ path: join(out, '28d-sub-badges.png') });
   const subsWide = await popup.evaluate(() => [...document.querySelectorAll('#subs, #subs .sub-card, #subs p')].filter((x) => x.scrollWidth > x.clientWidth + 1).length);
   assert.equal(subsWide, 0, 'nothing in Sub badges is cut off sideways');
+  await popup.click(`#${tabBefore}`);
+  // Opened again within the minute: not asked again.
+  await popup.click('#tab-badges');
+  await popup.waitForTimeout(1500);
+  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'not asked again within EARNED_OPEN_MS');
   await popup.click(`#${tabBefore}`);
   await dayPage.close();
   await popup.evaluate(() => chrome.storage.local.remove(['dayRewards', 'claimedGroups', 'seenSubBadges', 'subClaimed', 'directory']));
