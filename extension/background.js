@@ -228,9 +228,12 @@ async function observe(prev) {
     const askRewards = rewardsDue(prev, Date.now());
     // Earned rewards, for the Sub badges list, while the sitewide list has a global sub badge.
     const askEarned = earnedDue(directory, earnedAskedAt, Date.now(), earnedWanted ? EARNED_OPEN_MS : EARNED_EVERY_MS);
-    earnedWanted = false;
-    if (askEarned) earnedAskedAt = Date.now();
     const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards, askEarned });
+    // Only an ask really sent counts: a poll that failed before it (Inventory) leaves both for the next.
+    if (snap.askedEarned) {
+      earnedAskedAt = Date.now();
+      earnedWanted = false;
+    }
     await saveWorkingHashes(snap.working);
     return {
       ...login,

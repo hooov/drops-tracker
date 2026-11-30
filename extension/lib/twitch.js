@@ -967,11 +967,18 @@ export function parseGlobalBadges(item) {
 
 /** The global badges, asked signed out. null on any failure: the cards then keep the box art. */
 export async function fetchGlobalBadges(fetchImpl = fetch) {
+  let bodyTimer;
   try {
     const res = await send({ 'Client-ID': CLIENT_ID, 'Content-Type': 'text/plain' }, JSON.stringify({ query: GLOBAL_BADGES_QUERY }), fetchImpl);
-    return res.ok ? parseGlobalBadges(await res.json()) : null;
+    if (!res.ok) return null;
+    // send's abort timer ends at the headers: a stalled body gets its own limit, as in run(), or the
+    // sitewide list waiting on this is never saved.
+    const stalled = new Promise((resolve) => { bodyTimer = setTimeout(() => resolve(null), TIMEOUT_MS); });
+    return parseGlobalBadges(await Promise.race([res.json(), stalled]));
   } catch {
     return null;
+  } finally {
+    clearTimeout(bodyTimer);
   }
 }
 
@@ -1189,7 +1196,9 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
   // gives them only on Twitch's newer hash, so they are asked on their own, capped like the reward
   // inventory and never able to cost the poll: any failure is null, "not read".
   let earnedList = earned;
+  let askedEarned = false; // Whether it was really sent, for background.js's rate limit.
   if (!Array.isArray(earnedList) && options.askEarned) {
+    askedEarned = true;
     let timer;
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REWARD_WAIT_MS); });
     const read = (answer) => {
@@ -1206,5 +1215,5 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
     }
   }
 
-  return { campaigns, rewards, earned: earnedList, channels, session: sessions[0] ?? null, sessions, rewardGroups, subProgress, seenBadges, seenSubBadges, working: ctx.working };
+  return { campaigns, rewards, earned: earnedList, askedEarned, channels, session: sessions[0] ?? null, sessions, rewardGroups, subProgress, seenBadges, seenSubBadges, working: ctx.working };
 }

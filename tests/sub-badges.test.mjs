@@ -301,6 +301,15 @@ test('global badges are asked signed out, and a failure gives nothing rather tha
   assert.equal(await fetchGlobalBadges(async () => new Response(JSON.stringify({ errors: [{ message: 'failed integrity check' }], data: { badges: null } }))), null);
 });
 
+test('GlobalBadges: a body that stalls after the headers is null after the timeout, never a hang (review of #22)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = fetchGlobalBadges(async () => ({ ok: true, json: () => new Promise(() => {}) }));
+  await Promise.resolve();
+  await Promise.resolve();
+  t.mock.timers.tick(10000);
+  assert.equal(await pending, null);
+});
+
 test('timeLeft: Twitch\'s pill, days rounded up, then hours, then minutes; nothing once ended', () => {
   const end = Date.parse('2026-11-30T23:59:59.999Z'); // GnomePlush's end.
   assert.equal(timeLeft(end, Date.parse('2026-11-29T12:00:00Z')), '2D', 'a day and a half reads 2D');
@@ -399,9 +408,14 @@ test('earned rewards are asked on their own when Inventory lacks them, and only 
   const snap = await fetchSnapshot('tok', [], got.f, {}, { askEarned: true });
   assert.deepEqual(got.asked, ['Inventory', 'BadgeCollectionEarnedRewards']);
   assert.ok(snap.earned.some((g) => g.campaignId === HORDE));
+  assert.equal(snap.askedEarned, true, 'sent, so background.js starts its wait');
+  // Inventory failing first: never sent, so the wait must not start (review of #22).
+  const down = async () => new Response('x', { status: 500 });
+  await assert.rejects(fetchSnapshot('tok', [], down, {}, { askEarned: true }));
   const notDue = fake(earnedAnswer);
   assert.equal((await fetchSnapshot('tok', [], notDue.f, {}, {})).earned, null);
   assert.deepEqual(notDue.asked, ['Inventory'], 'not asked when not due');
+  assert.equal((await fetchSnapshot('tok', [], fake(earnedAnswer).f, {}, {})).askedEarned, false);
   // Its failures are "not read", never "nothing earned", and never cost the poll.
   const blocked = fake({ errors: [{ message: 'failed integrity check', extensions: { code: 'IntegrityCheckFailed' } }], data: null });
   const b = await fetchSnapshot('tok', [], blocked.f, {}, { askEarned: true });
