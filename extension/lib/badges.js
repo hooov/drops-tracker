@@ -443,8 +443,14 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   }
   return out
     .sort((a, b) => a.subs - b.subs || byEnd(a, b))
-    // left: the pill ("2D"); ends: its tooltip, the date.
-    .map(({ subs, endAt, ...shown }) => ({ ...shown, left: timeLeft(endAt, now), ends: endsText(endAt, now) }));
+    // left: the pill ("2D"); ends: its tooltip, the date; urgency: its colour.
+    .map(({ subs, endAt, ...shown }) => ({ ...shown, left: timeLeft(endAt, now), ends: endsText(endAt, now), urgency: urgency(endAt, now) }));
+}
+
+/** How soon a sub badge ends, for its pill's colour (hovjsyy, 2026-11-30): under a day, under three, or later. */
+export function urgency(end, now) {
+  const ms = end - now;
+  return ms < 86400000 ? 'soon' : ms < 3 * 86400000 ? 'near' : 'later';
 }
 
 /** Why the saved list could not be loaded, worded for this tab, which has its own button. */

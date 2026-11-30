@@ -1491,9 +1491,10 @@ try {
   const globalArt = await popup.$$eval('#sub-list .sub-card', (list) => list.slice(0, 2).map((c) => c.querySelector('.art img')?.getAttribute('src') ?? null));
   // OSRS: no badge has its campaign's name, so its box art (gone here: the e2e serves no image); DOOM: its badge.
   assert.equal(globalArt[1], 'https://static-cdn.jtvnw.net/badges/v1/80e404b7-673b-4ca8-ab69-1779f9685eec/3');
-  // Time left, as Twitch's pill: a day and a half reads 2D; the date in its tooltip.
-  const pills = await popup.$$eval('#sub-list .sub-card .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title)]));
-  assert.deepEqual(pills.slice(0, 2), [['2D', true], ['12D', true]]);
+  // Time left, as Twitch's pill: a day and a half reads 2D; the date in its tooltip; amber under three
+  // days, green after, each a light tint.
+  const pills = await popup.$$eval('#sub-list .sub-card .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title), getComputedStyle(p).backgroundColor]));
+  assert.deepEqual(pills.slice(0, 2), [['2D', true, 'rgb(255, 224, 163)'], ['12D', true, 'rgb(184, 240, 207)']]);
   // Each links to its game's category, where a channel to sub on is found.
   const subLinks = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => { const a = c.querySelector('.dir-links a'); return a && [a.textContent, a.href, a.target]; }));
   assert.deepEqual(subLinks.slice(0, 2), [

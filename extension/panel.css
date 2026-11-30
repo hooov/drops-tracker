@@ -86,8 +86,9 @@ button.link { padding: 0; }
 #view-badges .card { padding-bottom: 8px; }
 #view-badges .card:has(.bar) { padding-bottom: 12px; }
 .unearned-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 8px; }
-/* Scrolls by itself, like All Drops: 420px is the rest of this view with two badge cards above it. */
-#unearned-list { max-height: max(120px, min(300px, calc(var(--dt-avail, 600px) - 420px))); }
+/* Scrolls by itself, like All Drops: 420px is the rest of this view with two badge cards above it.
+   210px is about three rows and part of a fourth, so it reads as scrollable (hovjsyy, 2026-11-30: 300px was too tall). */
+#unearned-list { max-height: max(120px, min(210px, calc(var(--dt-avail, 600px) - 420px))); }
 .tag.next { color: var(--dt-text); }
 #unearned-close { margin: 4px 0; }
 .unearned-head .link { flex: none; }
@@ -95,8 +96,11 @@ button.link { padding: 0; }
 .sub-list { margin-top: 8px; }
 .sub-card .art img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .sub-card .open { flex: none; align-self: flex-start; }
-/* Time left, as Twitch's Sub Drops card shows it: a yellow pill top right. */
-.sub-card .left-pill { flex: none; align-self: flex-start; margin-left: auto; padding: 1px 6px; border-radius: 4px; background: var(--dt-warn); color: #0e0e10; font-size: 12px; font-weight: 700; line-height: 18px; }
+/* Time left, as Twitch's Sub Drops card shows it: a pill top right. Coloured by how soon it ends
+   (badges.js subBadges `urgency`), in light tints with dark text (hovjsyy, 2026-11-30). */
+.sub-card .left-pill { flex: none; align-self: flex-start; margin-left: auto; padding: 1px 6px; border-radius: 4px; background: #b8f0cf; color: #0e0e10; font-size: 12px; font-weight: 700; line-height: 18px; }
+.sub-card .left-pill.near { background: #ffe0a3; }
+.sub-card .left-pill.soon { background: #ffbdbc; }
 .sub-card .need { margin-top: 4px; }
 .sub-card .name { overflow-wrap: anywhere; }
 .sub-card .pool { display: flex; gap: 4px; margin-top: 4px; }

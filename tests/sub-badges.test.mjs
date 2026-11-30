@@ -10,7 +10,7 @@ import {
   parseGlobalBadges, fetchGlobalBadges, matchGlobalBadges, parseInventory, parseEarnedGroups, MAX_EARNED_GROUPS, fetchSnapshot,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
-import { subBadges, subNeed, globalSubDrops, timeLeft, earnedDue, EARNED_EVERY_MS, EARNED_OPEN_MS } from '../extension/lib/badges.js';
+import { subBadges, subNeed, globalSubDrops, timeLeft, urgency, earnedDue, EARNED_EVERY_MS, EARNED_OPEN_MS } from '../extension/lib/badges.js';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 const cc = load('channel-campaigns-2026-11-19.json').answer; // GTAVI and Foxtrot's own badge.
@@ -222,7 +222,7 @@ test('global sub badges come from the sitewide list, without opening a channel',
   assert.deepEqual(subBadges({ state: state(), seen: [], claimed: [], directory }, T22), [{
     id: `${OSRS_SUB}/${PLUSH_GROUP}`, name: 'OSRS Hardcore Worlds', art: [BOX], campaign: 'Old School RuneScape', need: 'Subscribe or gift a sub', open: null,
     browse: { label: 'Browse Old School RuneScape', href: 'https://www.twitch.tv/directory/game/Old%20School%20RuneScape' },
-    left: '9D', ends: 'ends Nov 30',
+    left: '9D', ends: 'ends Nov 30', urgency: 'later',
   }]);
 });
 
@@ -311,6 +311,17 @@ test('timeLeft: Twitch\'s pill, days rounded up, then hours, then minutes; nothi
   assert.equal(timeLeft(end, end - 1), '1M');
   assert.equal(timeLeft(end, end), '');
   assert.equal(timeLeft(NaN, end), '', 'never "NaND"');
+});
+
+test('urgency: the pill\'s colour, red under a day, amber under three, green after (hovjsyy, 2026-11-30)', () => {
+  const end = Date.parse('2026-11-30T23:59:59.999Z');
+  const day = 86400000;
+  assert.equal(urgency(end, end - 1), 'soon');
+  assert.equal(urgency(end, end - day + 1), 'soon', 'reads 24H');
+  assert.equal(urgency(end, end - day), 'near', 'reads 1D');
+  assert.equal(urgency(end, end - 3 * day + 1), 'near', 'reads 3D');
+  assert.equal(urgency(end, end - 3 * day), 'later');
+  assert.equal(urgency(end, end - 12 * day), 'later');
 });
 
 // hovjsyy owns Horde and Alliance (earned 2026-11-06), and the panel still listed them on 2026-11-29:
@@ -437,5 +448,5 @@ test('BadgeCollectionEarnedRewards\' own answer leaves out the global and the se
 
 test('stored entries of any shape never throw and never show half a row', () => {
   const rows = subBadges({ state: null, seen: [null, 1, {}, { id: 'a', campaignId: 'c', name: 'N', subs: 0, endAt: T22 + 1 }, { id: 'b', campaignId: 'c', name: 'M', subs: 2, endAt: T22 + 1, art: ['javascript:alert(1)', 'https://x/y.png'] }], claimed: 'x' }, T22);
-  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null, browse: null, left: '1M', ends: 'ends in 1m' }]);
+  assert.deepEqual(rows, [{ id: 'c/b', name: 'M', art: ['https://x/y.png'], campaign: '', need: 'Subscribe or gift 2 subs', open: null, browse: null, left: '1M', ends: 'ends in 1m', urgency: 'soon' }]);
 });

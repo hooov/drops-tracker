@@ -773,7 +773,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       }
       top.append(art, text);
       if (r.left) {
-        const pill = el('span', 'left-pill', r.left);
+        const pill = el('span', `left-pill ${r.urgency}`, r.left);
         pill.title = r.ends.charAt(0).toUpperCase() + r.ends.slice(1);
         top.append(pill);
       }
