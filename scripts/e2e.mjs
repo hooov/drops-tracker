@@ -184,8 +184,15 @@ try {
             const campaigns = structuredClone(fixtures.campaigns);
             campaigns[1].timeBasedDrops[0].self.currentMinutesWatched = self.__minutes;
             if (self.__art) campaigns[1].timeBasedDrops[0].benefitEdges[0].benefit.imageAssetURL = self.__art;
+            // No earnedDropRewards: the pinned hash does not return it (hovjsyy's storage, 2026-11-29).
             return { data: { currentUser: { inventory: { dropCampaignsInProgress: campaigns, gameEventDrops: [fixtures.rewardSample] } } } };
           }
+          case 'BadgeCollectionEarnedRewards':
+            // A sub badge earned (Horde, as in hovjsyy's Inventory page on 2026-11-29), whose sitewide
+            // row the Sub badges step below must leave out.
+            self.__earnedAsks = (self.__earnedAsks ?? 0) + 1;
+            // Its nodes as captured: the campaign and the reward only, no group and no status.
+            return { data: { currentUser: { id: '0', inventory: { earnedDropRewards: { edges: [{ node: { id: 'e2e-horde-r', campaign: { id: 'e2e-horde', __typename: 'DropsCampaign' }, item: { id: 'e2e-horde-r', name: 'Horde Badge', thumbnailURL: 'https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/e2e.png', pool: null, __typename: 'DropsReward' }, __typename: 'EarnedDropReward' } }], __typename: 'EarnedDropRewardConnection' }, __typename: 'Inventory' }, __typename: 'User' } } };
           case 'VideoPlayerStreamInfoOverlayChannel':
             return { data: { user: v.channel === 'bravo' ? fixtures.channelBravo : fixtures.channelAlpha } };
           case 'DropsHighlightService_AvailableDrops':
@@ -1065,6 +1072,21 @@ try {
   await popup.click('#unearned-list .dir-row summary');
   assert.equal(await popup.isVisible('#unearned-list .dir-more'), true);
   await shot('28-badges-not-earned');
+  // Sub badges, below: none from this answer. Foxtrot's own sub badge is a channel's, not a global
+  // one, so it is left out; GTAVI's sub chests come without their pool here, so they cannot be told
+  // from its emote chests. The section stays hidden until the channel page's answer (further down).
+  assert.equal(await popup.isHidden('#subs'), true, 'no Sub badges section from a poll');
+  assert.equal(await popup.locator('#sub-list .sub-card').count(), 0);
+  const subsStored = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges);
+  assert.equal((subsStored || []).length, 0, 'a channel\'s own sub badge is not remembered');
+  // One stored by the first build of this list (scope channel, as in hovjsyy's storage on 2026-11-29)
+  // is not shown either, and the section stays hidden.
+  await popup.evaluate(() => chrome.storage.local.set({ seenSubBadges: [{ id: 'g-nov', campaignId: 'c-nov', campaign: 'Goodbye November 2026', name: 'Goodbye November 2026', art: [], rewardIds: [], subs: 2, endAt: Date.now() + 86400000, scope: 'channel', at: Date.now() }] }));
+  await popup.waitForTimeout(300);
+  assert.equal(await popup.isHidden('#subs'), true, 'a stored channel badge does not show the section');
+  assert.equal(await popup.locator('#sub-list .sub-card').count(), 0);
+  await popup.evaluate(() => chrome.storage.local.remove('seenSubBadges'));
+  step('Sub badges: a channel\'s own sub badge is left out, so a poll alone shows no section');
   // Two more campaigns remembered from other channels, as the poll stores them: Evolutions, with no
   // progress reported, and OSRS, its 59 minutes left known from Inventory and 20 minutes to go.
   // Meanwhile AlphaTV is earning something else.
@@ -1383,6 +1405,20 @@ try {
   // own world: the day names reach storage, and the page gets every answer whole, the one read
   // and one it does not read. The answer is constructed from the query's fields (2026-11-22).
   const dayAnswer = [{ data: { ok: 'other' } }, { data: { channelDropCampaignsProgress: [{ id: 'e2e-gta', endAt: inDays(30), rewardGroups: [{ id: 'e2e-dvd', progressCriteria: { requirementType: 'WATCH', requirements: { minutesWatched: 60 }, repeatableConfig: { repeatableTimes: 6 } }, rewards: [{ id: 'chest', name: 'GTA DVD Chest', distributionType: 'POOL', pool: { id: 'pool', rewards: ['Purple Chain', 'Bronze Chain', 'Silver Chain', 'Gold Chain', 'Diamond Chain', 'Miami Chain'].map((name, i) => ({ id: `r${i}`, name, thumbnailURL: `https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/e2e${i}.png` })) } }], self: { status: 'IN_PROGRESS', currentMinutesWatched: 48, grantCount: 4 } }, { id: 'e2e-ball', progressCriteria: { requirementType: 'WATCH', requirements: { minutesWatched: 20 }, repeatableConfig: { repeatableTimes: 3 } }, rewards: [{ id: 'ball', name: 'Ball', distributionType: 'POOL' }], self: { status: 'CLAIMED', currentMinutesWatched: 20, grantCount: 3 } }] }] } }];
+  // Two sub badge chests in the same answer, the first already claimed: only this answer has a
+  // chest's pool, so only here can a sub badge chest be told from a sub emote chest.
+  dayAnswer[1].data.channelDropCampaignsProgress[0].name = 'GTAVI Launch Celebration';
+  dayAnswer[1].data.channelDropCampaignsProgress[0].rewardGroups.push(...[1, 2].map((n) => ({
+    id: `e2e-sub${n}`,
+    name: `GTA Sub ${n} Badge`,
+    progressCriteria: { requirementType: 'SUB', requirements: { minutesWatched: null, subs: n }, repeatableConfig: null },
+    rewards: [{ id: 'subchest', name: 'GTA Sub Badge Chest', distributionType: 'POOL', pool: { id: 'subpool', rewards: [0, 1, 2].map((i) => ({ id: `sb${i}`, name: `Sub badge ${i}`, distributionType: 'BADGE', thumbnailURL: `https://static-cdn.jtvnw.net/badges/v1/e2e-sub${i}/3` })) } }],
+    self: { status: n === 1 ? 'CLAIMED' : 'IN_PROGRESS', nextEligibleAt: null },
+  })));
+  // The chests' pool art, served: unserved, these made-up URLs went to the real CDN, failed and removed
+  // themselves, so counting them raced that round trip (lost once the Badges tab opened earlier).
+  const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+  await ctx.route('https://static-cdn.jtvnw.net/badges/v1/e2e-sub*/**', (r) => r.fulfill({ contentType: 'image/png', body: PIXEL }));
   await ctx.route('https://gql.twitch.tv/**', (r) => {
     if (!r.request().postData()?.includes('E2EOtherOperation')) return r.fallback();
     return r.fulfill({ headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify(dayAnswer) });
@@ -1402,9 +1438,94 @@ try {
   const claimStored = await popup.evaluate(async () => (await chrome.storage.local.get('claimedGroups')).claimedGroups);
   assert.deepEqual(claimStored.map((x) => Object.keys(x).sort()), [['at', 'campaignId', 'endAt', 'groupId']]);
   assert.deepEqual([claimStored[0].campaignId, claimStored[0].groupId], ['e2e-gta', 'e2e-ball']);
+  // The sub badge chests: both remembered with their pool's art, the claimed one marked done for this
+  // account, and the panel lists only the other. No live channel runs it, so no Open link.
+  await until(popup, async () => (await chrome.storage.local.get('subClaimed')).subClaimed?.length === 1);
+  const pageSubs = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges.filter((b) => b.campaignId === 'e2e-gta'));
+  assert.deepEqual(pageSubs.map((b) => [b.id, b.name, b.subs, b.art.length]), [['e2e-sub1', 'GTA Sub 1 Badge', 1, 3], ['e2e-sub2', 'GTA Sub 2 Badge', 2, 3]]);
+  assert.equal(JSON.stringify(pageSubs).includes('IN_PROGRESS'), false, 'no progress kept with the badges');
+  // The global sub badges from the saved sitewide list, with no channel opened: Twitch Gaming's sub
+  // drops as in hovjsyy's list on 2026-11-29, read by the real parser. Riot's sub drop is another
+  // owner's, so it is left out.
+  const subNow = await popup.evaluate(() => Date.now());
+  const subIn = (d) => new Date(subNow + d * 86400000).toISOString();
+  const subCampaign = (id, name, game, owner, end, drops) => ({
+    ...structuredClone(dashboard.data.currentUser.dropCampaigns[0]),
+    id, name, startAt: subIn(-1), endAt: subIn(end), status: 'ACTIVE',
+    game: { boxArtURL: `https://static-cdn.jtvnw.net/ttv-boxart/${id}-120x160.jpg`, displayName: game, id },
+    owner: { name: owner },
+    timeBasedDrops: drops.map(([dropId, subs, minutes = 0]) => ({ id: dropId, requiredMinutesWatched: minutes, requiredSubs: subs, requiredTurboSubs: 0 })),
+  });
+  const sitewideSubs = { data: { currentUser: { id: '0', login: 'fixture', dropCampaigns: [
+    subCampaign('e2e-osrs', 'OSRS Hardcore Worlds', 'Old School RuneScape', 'Twitch Gaming', 1.5, [['e2e-plush', 1]]),
+    subCampaign('e2e-osrs-watch', 'OSRS Hardcore Worlds', 'Old School RuneScape', 'Twitch Gaming', 1.5, [['e2e-bones', 0, 60]]),
+    subCampaign('e2e-doom', 'DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Twitch Gaming', 12, [['e2e-doom1', 1]]),
+    subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
+    subCampaign('e2e-horde', 'Horde and Alliance Badges', 'World of Warcraft', 'Twitch Gaming', 2, [['e2e-horde1', 1]]),
+  ] }, rewardCampaignsAvailableToUser: [] } };
+  // Nothing asked for earned rewards while the sitewide list had no global sub badge.
+  assert.equal(await sw.evaluate(() => self.__earnedAsks ?? 0), 0, 'earned rewards not asked with no global sub badge listed');
+  // Matched by name against the real GlobalBadges answer (2026-11-29), as acceptCapture does.
+  const globalsFx = loadFixture(root, 'global-badges-2026-11-29.json');
+  await popup.evaluate(async ([item, globals]) => {
+    const { parseDirectory, parseGlobalBadges, matchGlobalBadges } = await import(chrome.runtime.getURL('lib/twitch.js'));
+    const now = Date.now();
+    await chrome.storage.local.set({ directory: matchGlobalBadges({ ...parseDirectory(item, now), at: now, triedAt: now, error: null }, parseGlobalBadges(globals)) });
+  }, [sitewideSubs, globalsFx]);
+  // Now a global sub badge is listed, and opening the Badges tab asks the earned rewards at once, with
+  // no poll of ours (hovjsyy, 2026-11-29): Horde is earned.
+  const tabBefore = await popup.$eval('.tabs [aria-selected="true"]', (t) => t.id);
+  await popup.click('#tab-badges');
+  await until(popup, async () => (await chrome.storage.local.get('state')).state.subEarned?.groups?.length === 1);
+  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'asked when the Badges tab opened');
+  assert.deepEqual((await state()).subEarned.groups, [{ campaignId: 'e2e-horde', id: null, rewardId: 'e2e-horde-r' }], 'earned rewards kept from the poll');
+  await poll();
+  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'not asked again within EARNED_EVERY_MS');
+  await popup.waitForFunction(() => /GTA Sub 2 Badge/.test(document.getElementById('sub-list').textContent));
+  await popup.waitForFunction(() => /OSRS Hardcore Worlds/.test(document.getElementById('sub-list').textContent));
+  const globalRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => [...c.querySelectorAll('p')].map((p) => p.textContent)).filter((t) => t[1] !== 'GTAVI Launch Celebration'));
+  assert.deepEqual(globalRows, [
+    ['OSRS Hardcore Worlds', 'Old School RuneScape', 'Subscribe or gift a sub'],
+    ['DOOM: The Dark Ages', 'DOOM: The Dark Ages Badge', 'Subscribe or gift a sub'],
+  ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s, the watch drop and the earned Horde left out; DOOM\'s badge found by name');
+  const globalArt = await popup.$$eval('#sub-list .sub-card', (list) => list.slice(0, 2).map((c) => c.querySelector('.art img')?.getAttribute('src') ?? null));
+  // OSRS: no badge has its campaign's name, so its box art (gone here: the e2e serves no image); DOOM: its badge.
+  assert.equal(globalArt[1], 'https://static-cdn.jtvnw.net/badges/v1/80e404b7-673b-4ca8-ab69-1779f9685eec/3');
+  // Time left, as Twitch's pill: a day and a half reads 2D; the date in its tooltip; amber under three
+  // days, green after, each a light tint.
+  const pills = await popup.$$eval('#sub-list .sub-card .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title), getComputedStyle(p).backgroundColor]));
+  assert.deepEqual(pills.slice(0, 2), [['2D', true, 'rgb(255, 224, 163)'], ['12D', true, 'rgb(184, 240, 207)']]);
+  // Each links to its game's category, where a channel to sub on is found.
+  const subLinks = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => { const a = c.querySelector('.dir-links a'); return a && [a.textContent, a.href, a.target]; }));
+  assert.deepEqual(subLinks.slice(0, 2), [
+    ['Browse Old School RuneScape', 'https://www.twitch.tv/directory/game/Old%20School%20RuneScape', '_blank'],
+    ['Browse DOOM: The Dark Ages', 'https://www.twitch.tv/directory/game/DOOM%3A%20The%20Dark%20Ages', '_blank'],
+  ]);
+  const subRows = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => ({ text: [...c.querySelectorAll('p')].map((p) => p.textContent), pool: c.querySelectorAll('.pool img').length, open: !!c.querySelector('.open') })));
+  const gtaSub = subRows.find((r) => r.text[0] === 'GTA Sub 2 Badge');
+  assert.deepEqual(gtaSub, { text: ['GTA Sub 2 Badge', 'GTAVI Launch Celebration', 'Subscribe or gift 2 subs'], pool: 3, open: false });
+  assert.equal(subRows.some((r) => r.text[0] === 'GTA Sub 1 Badge'), false, 'claimed, so not listed');
+  assert.deepEqual(await popup.$$eval('#subs > p', (list) => list.filter((p) => !p.hidden).map((p) => p.textContent)), ['Sub badges', 'Subscribe or gift to earn']);
+  assert.equal(await popup.locator('#subs .bar, #subs input, #subs .toggle').count(), 0, 'no toggle and no bar');
+  // The art slot is always there; the e2e serves no badge image, so the img removes itself on error.
+  assert.equal(await popup.locator('#sub-list .sub-card .art').count(), subRows.length, 'a badge art slot each');
+  assert.equal(/e2e_days|10000001|"1"/i.test(JSON.stringify(pageSubs)), false, 'no channel is kept');
+  await popup.evaluate(() => { document.getElementById('subs').scrollIntoView(); });
+  await popup.waitForTimeout(300);
+  await popup.locator('#view-badges').screenshot({ path: join(out, '28d-sub-badges.png') });
+  const subsWide = await popup.evaluate(() => [...document.querySelectorAll('#subs, #subs .sub-card, #subs p')].filter((x) => x.scrollWidth > x.clientWidth + 1).length);
+  assert.equal(subsWide, 0, 'nothing in Sub badges is cut off sideways');
+  await popup.click(`#${tabBefore}`);
+  // Opened again within the minute: not asked again.
+  await popup.click('#tab-badges');
+  await popup.waitForTimeout(1500);
+  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'not asked again within EARNED_OPEN_MS');
+  await popup.click(`#${tabBefore}`);
   await dayPage.close();
-  await popup.evaluate(() => chrome.storage.local.remove(['dayRewards', 'claimedGroups']));
+  await popup.evaluate(() => chrome.storage.local.remove(['dayRewards', 'claimedGroups', 'seenSubBadges', 'subClaimed', 'directory']));
   step('channel page: the hook passes its answers through whole, keeps a reward drop\'s day names and which groups are finished');
+  step('Sub badges: chests from the channel page with their pool, a claimed one left out');
+  step('Sub badges: the global ones from the saved sitewide list, without opening a channel');
   // Real Twitch clears an invalid token whenever it sees one, so put it back before each step that needs it.
   const fakeLogin = () => sw.evaluate(() => chrome.cookies.set({ url: 'https://www.twitch.tv', name: 'auth-token', value: 'e2einvalidtoken0000000000000000', domain: '.twitch.tv', secure: true }));
   const campaignTabs = () => ctx.pages().filter((p) => p.url().includes('/drops/campaigns')).length;

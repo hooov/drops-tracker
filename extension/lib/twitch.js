@@ -18,6 +18,8 @@ const MAX_BADGE_CAMPAIGNS = 10; // One per channel seen on 2026-11-06.
 const MAX_BADGE_DROPS = 20; // Two per campaign seen.
 const MAX_CHANNEL_CAMPAIGNS = 20; // Two seen on one channel (2026-11-19); bounds a dismissed-campaign flood.
 const MAX_TEXT = 200;
+const MAX_SUB_DROPS = 5; // Sub drops kept per sitewide campaign; one each on 2026-11-29, three on GTAVI's.
+export const MAX_EARNED_GROUPS = 500; // Earned reward groups kept (subEarned); 127 on one account, 2026-11-29.
 const HASH = /^[0-9a-f]{64}$/;
 
 /** Known good hashes, tried in order. Inventory's second is the one Twitch's page used on 2026-11-06. */
@@ -34,6 +36,9 @@ export const PINNED = {
   // Sent by Twitch's channel page on 2026-11-19 (operation logger), variables { channelID }.
   // Answers signed out; the only place a creator badge campaign was found that day.
   ChannelDropsCampaigns: ['bc073ff0bb13797898f83e93dc8009838545dec95ff7fe92243c8fa3a740f7e7'],
+  // Sent by Twitch's Inventory page on 2026-11-29 (hovjsyy's HAR), no variables: earnedDropRewards,
+  // which the pinned Inventory hashes do not return. For the Sub badges list only.
+  BadgeCollectionEarnedRewards: ['e50adec0c34775a3a1706975ff8744d8d767e51e7bbf426571289241576e902d'],
 };
 const REWARD_WAIT_MS = 4000;
 
@@ -226,6 +231,38 @@ export function parseRewards(inventory, errors = []) {
   return { ids: null, complete: false };
 }
 
+/**
+ * The reward groups this account has earned, from Inventory's earnedDropRewards (2026-11-29, Twitch's
+ * own Inventory page: 140 rewards, each with its campaign and group ID; Horde and Alliance Badge under
+ * the sitewide sub drop's own campaign and drop ID). For the Sub badges list only (tracker state
+ * subEarned): a sub badge whose group is here is done. CLAIMED or CLAIMABLE, as for the reward
+ * inventory's sub groups. BadgeCollectionEarnedRewards gives the same list with neither a status nor a
+ * group on its nodes, only the campaign and the reward (item), and Twitch's Inventory page shows each
+ * as earned (same HAR): there, being listed is being earned, and the reward ID stands in for the group
+ * (badges.js subBadges joins on either). Each entry: { campaignId, id: group ID or null, rewardId or null }.
+ * null (keep the last list) when the field is missing, fails, or has an error
+ * of its own: a partial list would bring back rows already proven done. Bound: MAX_EARNED_GROUPS,
+ * one per group (per reward when no group is given); a cut list only leaves rows listed.
+ */
+export function parseEarnedGroups(inventory, errors = []) {
+  const edges = inventory?.earnedDropRewards?.edges;
+  if (!Array.isArray(edges) || errors.some((e) => !Array.isArray(e?.path) || e.path[2] === 'earnedDropRewards')) return null;
+  const text = (v) => (typeof v === 'string' && v ? v.slice(0, MAX_TEXT) : null);
+  const out = new Map();
+  for (const x of edges) {
+    const n = x?.node;
+    const campaignId = text(n?.campaign?.id);
+    const id = text(n?.group?.id);
+    const rewardId = text(n?.item?.id);
+    if (!campaignId || (!id && !rewardId)) continue;
+    if (n.status !== undefined && !['CLAIMED', 'CLAIMABLE'].includes(n.status)) continue;
+    const key = id ? claimKey(campaignId, id) : `reward:${claimKey(campaignId, rewardId)}`;
+    if (!out.has(key)) out.set(key, { campaignId, id, rewardId });
+    if (out.size >= MAX_EARNED_GROUPS) break;
+  }
+  return [...out.values()];
+}
+
 /** The essential answer. Anything doubtful here must fail the poll, never read as "no drops". */
 export function parseInventory(item) {
   if (needsIntegrity(item)) throw new TwitchError('api_changed', 'Twitch now requires an integrity check');
@@ -263,7 +300,10 @@ export function parseInventory(item) {
   if (watchDrops.length && !watchDrops.some((d) => typeof d.self?.currentMinutesWatched === 'number')) {
     throw new TwitchError('bad_response', 'Inventory had an unexpected shape');
   }
-  return { campaigns: list, rewards: parseRewards(inventory, errors) };
+  // The Sub badges list's earned groups must never cost tracking its Inventory.
+  let earned;
+  try { earned = parseEarnedGroups(inventory, errors); } catch { earned = null; }
+  return { campaigns: list, rewards: parseRewards(inventory, errors), earned };
 }
 
 const httpsOr = (url) => {
@@ -281,6 +321,14 @@ function directoryDrop(c, now) {
   const endAt = dateOrNull(c.endAt);
   if (endAt != null && now >= endAt) return null;
   const drops = (c.timeBasedDrops || []).filter(Boolean);
+  // Its sub drops, for the Badges tab's Sub badges (badges.js globalSubDrops). A drop's ID is its
+  // reward group's ID in ChannelDropsCampaigns (OSRS Hardcore Worlds, 2026-11-22 capture and hovjsyy's
+  // stored list, 2026-11-29), so a badge seen there later fills in its name and art.
+  // Bound: MAX_SUB_DROPS per campaign.
+  const subDrops = drops
+    .map((d) => ({ id: typeof d.id === 'string' ? d.id.slice(0, MAX_TEXT) : '', subs: positive(d.requiredSubs, MAX_REPEATS) }))
+    .filter((d) => d.id && d.subs != null)
+    .slice(0, MAX_SUB_DROPS);
   return {
     kind: 'drop',
     id: c.id,
@@ -294,6 +342,7 @@ function directoryDrop(c, now) {
     // Drops in a campaign tick together (measured), so the longest is the whole campaign's time.
     minutes: Math.max(0, ...drops.map((d) => d.requiredMinutesWatched || 0)),
     subs: drops.some((d) => d.requiredSubs > 0),
+    ...(subDrops.length ? { subDrops } : {}),
     linked: c.self?.isAccountConnected === true,
     linkUrl: httpsOr(c.accountLinkURL),
   };
@@ -815,6 +864,203 @@ export function mergeClaimedGroups(stored, parsed, now) {
     .slice(-MAX_CLAIMED_GROUPS);
 }
 
+export const MAX_SEEN_SUBS = 60; // Sub badges remembered from opened channels (seenSubBadges).
+const MAX_SUB_ART = 6;
+
+/**
+ * A reward that is a badge: one, or a chest (POOL) whose pool is known and holds only badges. Twitch
+ * says "purchasing or gifting subscriptions", so a sub group has no separate gift kind. In
+ * ChannelDropsCampaigns a POOL comes without its pool (2026-11-19 capture), so GTAVI's sub badge
+ * chests are told from its sub emote chests only in DropChannelCampaignsProgress.
+ */
+const subBadgeReward = (r) => r?.distributionType === 'BADGE'
+  || (r?.distributionType === 'POOL' && Array.isArray(r.pool?.rewards) && r.pool.rewards.length > 0
+    && r.pool.rewards.every((x) => x?.distributionType === 'BADGE'));
+
+/**
+ * Sub badges (reward groups with requirementType SUB and a badge reward) in a list of campaigns:
+ * ChannelDropsCampaigns' channelDropCampaigns, or DropChannelCampaignsProgress' list as the channel
+ * page receives it. Sitewide and game ones only: a channel's own (CREATOR_BADGE_BRAND) is left out,
+ * since hovjsyy wants the global ones. The Badges tab only lists them: subs never come from watching. Kept: names, art, sub count, dates, IDs. Not the
+ * channel, nor any progress. [] when unreadable. Bound: MAX_SEEN_SUBS, MAX_SUB_ART, MAX_NAME.
+ */
+function subBadgesIn(list, now) {
+  const out = [];
+  for (const x of Array.isArray(list) ? list : []) {
+    const endAt = dateOrNull(x?.endAt);
+    if (typeof x?.id !== 'string' || !x.id || typeof x.name !== 'string' || !Array.isArray(x.rewardGroups)) continue;
+    if (endAt == null || endAt <= now) continue; // No end date: nothing would ever drop it.
+    if (x.brandName === CREATOR_BADGE_BRAND) continue; // A channel's own badge: not a global one.
+    for (const g of x.rewardGroups) {
+      const crit = g?.progressCriteria;
+      if (typeof g?.id !== 'string' || !g.id || crit?.requirementType !== 'SUB') continue;
+      const subs = positive(crit.requirements?.subs, MAX_REPEATS);
+      const reward = (Array.isArray(g.rewards) ? g.rewards : []).find(subBadgeReward);
+      if (subs == null || !reward) continue;
+      const pool = reward.distributionType === 'POOL' ? reward.pool.rewards : [reward];
+      const text = (v) => (typeof v === 'string' ? v.slice(0, MAX_NAME) : '');
+      out.push({
+        id: g.id,
+        campaignId: x.id,
+        campaign: text(x.name),
+        // A chest's own name is the same for every sub count (GTA Sub Badge Chest); its group's is not.
+        name: (reward.distributionType === 'POOL' && text(g.name)) || text(reward.name) || text(g.name) || text(x.name),
+        art: pool.map((r) => httpsOr(r?.thumbnailURL)).filter(Boolean).slice(0, MAX_SUB_ART),
+        rewardIds: reward.distributionType === 'BADGE' && typeof reward.id === 'string' ? [reward.id] : [],
+        subs,
+        endAt,
+      });
+      if (out.length >= MAX_SEEN_SUBS) return out;
+    }
+  }
+  return out;
+}
+
+/** Sub badges in a ChannelDropsCampaigns answer. An answer with an error adds nothing. */
+export function parseSubBadges(item, now) {
+  if (errorsOf(item).length) return [];
+  return subBadgesIn(item?.data?.channelDropCampaigns, now);
+}
+
+/**
+ * From the DropChannelCampaignsProgress answer the channel page received: its sub badges (with the
+ * chests' pools, which only this answer has), and which sub groups this viewer is done with, CLAIMED
+ * or earned for now (nextEligibleAt ahead, kept until then). done and listed are shaped for
+ * mergeClaimedGroups (storage subClaimed), so a later answer takes back a flag it no longer supports
+ * (another account). null when unreadable.
+ */
+export function parsePageSubBadges(item, now) {
+  const list = item?.data?.channelDropCampaignsProgress;
+  if (!Array.isArray(list) || errorsOf(item).length) return null;
+  const done = [];
+  const listed = [];
+  for (const c of list) {
+    // A channel's own badge is never listed, so nothing is kept about it either.
+    if (typeof c?.id !== 'string' || !Array.isArray(c.rewardGroups) || c.brandName === CREATOR_BADGE_BRAND) continue;
+    const endAt = dateOrNull(c.endAt);
+    for (const g of c.rewardGroups) {
+      if (typeof g?.id !== 'string' || g?.progressCriteria?.requirementType !== 'SUB') continue;
+      listed.push(claimKey(c.id, g.id));
+      if (endAt == null) continue;
+      const opens = dateOrNull(g.self?.nextEligibleAt);
+      if (['CLAIMED', 'CLAIMABLE'].includes(g.self?.status)) done.push({ campaignId: c.id, groupId: g.id, endAt });
+      else if (opens != null && now < opens) done.push({ campaignId: c.id, groupId: g.id, endAt: Math.min(endAt, opens) });
+    }
+  }
+  return { badges: subBadgesIn(list, now), claimed: done, listed };
+}
+
+// Every global badge, titles and images only. Answered signed out with no integrity check
+// (2026-11-29), unlike every query that names a campaign's rewards. No token is sent.
+const GLOBAL_BADGES_QUERY = 'query GlobalBadges { badges { id setID version title imageURL(size: QUADRUPLE) } }';
+const MAX_MATCHED_ART = 4; // Badges per campaign (Horde and Alliance: 2).
+
+/** Twitch's global badges ({ title, setID, art }), or null when not readable. Never throws. */
+export function parseGlobalBadges(item) {
+  const list = item?.data?.badges;
+  if (!Array.isArray(list) || errorsOf(item).length) return null;
+  return list
+    .filter((b) => typeof b?.title === 'string' && b.title && typeof b.setID === 'string')
+    .map((b) => ({ title: b.title.slice(0, MAX_NAME), setID: b.setID, art: httpsOr(b.imageURL) }))
+    .filter((b) => b.art);
+}
+
+/** The global badges, asked signed out. null on any failure: the cards then keep the box art. */
+export async function fetchGlobalBadges(fetchImpl = fetch) {
+  let bodyTimer;
+  try {
+    const res = await send({ 'Client-ID': CLIENT_ID, 'Content-Type': 'text/plain' }, JSON.stringify({ query: GLOBAL_BADGES_QUERY }), fetchImpl);
+    if (!res.ok) return null;
+    // send's abort timer ends at the headers: a stalled body gets its own limit, as in run(), or the
+    // sitewide list waiting on this is never saved.
+    const stalled = new Promise((resolve) => { bodyTimer = setTimeout(() => resolve(null), TIMEOUT_MS); });
+    return parseGlobalBadges(await Promise.race([res.json(), stalled]));
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(bodyTimer);
+  }
+}
+
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+/**
+ * The sitewide list with each sub campaign's badge guessed by name (hovjsyy, 2026-11-29), since no
+ * readable query links a badge to its campaign: the campaign's name ("Warrior Jar Alexander"), else
+ * without a trailing "Badge(s)" ("Gallica Badge"), else each side of an "and" when all match ("Horde
+ * and Alliance Badges"). A title in two sets takes the set named after it (`horde`, not the older
+ * `warcraft`). No match, no badge: "OSRS Hardcore Worlds" gives Gnome Plush, which no name reaches.
+ * Kept on the campaign as badge { name, art }. Bound: MAX_MATCHED_ART, MAX_NAME.
+ */
+export function matchGlobalBadges(directory, badges) {
+  if (!Array.isArray(directory?.campaigns) || !Array.isArray(badges) || !badges.length) return directory;
+  const byTitle = new Map();
+  for (const b of badges) {
+    const key = b.title.toLowerCase();
+    const old = byTitle.get(key);
+    if (!old || (old.setID !== slug(b.title) && b.setID === slug(b.title))) byTitle.set(key, b);
+  }
+  const find = (title) => byTitle.get(title.trim().toLowerCase());
+  const campaigns = directory.campaigns.map((c) => {
+    if (!c?.subDrops || typeof c.name !== 'string') return c;
+    const bare = c.name.replace(/\s+badges?$/i, '');
+    const one = find(c.name) || find(bare);
+    const parts = bare.split(/\s+and\s+/i);
+    const many = !one && parts.length > 1 ? parts.map(find) : [];
+    const got = one ? [one] : many.length && many.every(Boolean) ? many : [];
+    if (!got.length) return c;
+    return { ...c, badge: { name: one ? one.title : c.name, art: got.map((b) => b.art).slice(0, MAX_MATCHED_ART) } };
+  });
+  return { ...directory, campaigns };
+}
+
+/**
+ * Stored sub badges with fresh ones replacing their own, never dropped for being absent. A chest
+ * read from the page (with its pool) is not replaced by none: ChannelDropsCampaigns cannot see it.
+ * An unchanged one keeps its stored entry, so the list is only written when something changed.
+ * Dropped when the campaign ends. Bound: MAX_SEEN_SUBS, newest kept.
+ */
+export function mergeSubBadges(stored, fresh, now) {
+  const key = (x) => claimKey(x.campaignId, x.id);
+  const out = new Map();
+  // scope 'channel': a channel's own sub badge, stored by the first build of this list (a65ef65,
+  // 2026-11-29, found in hovjsyy's storage). Only global ones are listed now, so it goes at the next write.
+  for (const x of Array.isArray(stored) ? stored : []) if (x?.id && x.campaignId && now < x.endAt && x.scope !== 'channel') out.set(key(x), x);
+  for (const f of Array.isArray(fresh) ? fresh : []) {
+    const old = out.get(key(f));
+    const next = { ...f, at: now };
+    const age = now - old?.at;
+    out.set(key(f), age >= 0 && age <= SEEN_AGAIN_MS && sorted({ ...old, at: 0 }) === sorted({ ...next, at: 0 }) ? old : next);
+  }
+  return [...out.values()].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)).slice(-MAX_SEEN_SUBS);
+}
+
+/**
+ * The reward inventory's sub groups (it lists them beside the watch ones, 2026-11-19 capture: GTA
+ * Sub 1 Emote, CLAIMED): which this viewer is done with. Tracker state subSeen, forgotten with the
+ * account. Bound: MAX_REWARD_GROUPS. null when unreadable.
+ */
+export function parseSubProgress(item) {
+  if (errorsOf(item).length || needsIntegrity(item) || isStale(item)) return null;
+  const list = item?.data?.currentUser?.inventory?.viewerRewardDropCampaignsInProgress;
+  if (!Array.isArray(list)) return null;
+  const out = [];
+  for (const c of list) {
+    if (!c?.id || !Array.isArray(c.rewardGroups)) continue;
+    for (const g of c.rewardGroups) {
+      if (!g?.id || g.progressCriteria?.requirementType !== 'SUB' || !g.self) continue;
+      out.push({
+        campaignId: c.id,
+        id: g.id,
+        status: typeof g.self.status === 'string' ? g.self.status : null,
+        nextEligibleAt: dateOrNull(g.self.nextEligibleAt),
+      });
+      if (out.length >= MAX_REWARD_GROUPS) return out;
+    }
+  }
+  return out;
+}
+
 export function parseRewardInventory(item) {
   if (errorsOf(item).length || needsIntegrity(item) || isStale(item)) return null;
   const list = item?.data?.currentUser?.inventory?.viewerRewardDropCampaignsInProgress;
@@ -863,7 +1109,7 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
     ...unique.map((channel) => ({ name: 'VideoPlayerStreamInfoOverlayChannel', variables: { channel } })),
   ], ctx);
 
-  const { campaigns, rewards } = parseInventory(first[0]);
+  const { campaigns, rewards, earned } = parseInventory(first[0]);
   const channels = {};
   unique.forEach((login, i) => { channels[login] = parseChannel(login, first[i + 1]); });
   // The category each stream is in, for earnsHere, and as channel.gameId for the tracker (Twitch's
@@ -884,6 +1130,7 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
   const liveChannels = Object.values(channels).filter((c) => c.id && c.live);
   const sessions = [];
   const seenBadges = []; // For the badge list only (background.js, storage seenBadges): tracking never reads it.
+  const seenSubBadges = []; // For the Sub badges list only (storage seenSubBadges). Bound: MAX_SEEN_SUBS per channel, merged.
   if (liveChannels.length) {
     try {
       const second = await run(token, liveChannels.flatMap((c) => [
@@ -900,6 +1147,11 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
           seenBadges.push(...parseSeenBadges(second[i * 3 + 2], c.gameId, options.now ?? Date.now()));
         } catch {
           // A shape never seen must not cost this poll its channels, which the outer catch would.
+        }
+        try {
+          seenSubBadges.push(...parseSubBadges(second[i * 3 + 2], options.now ?? Date.now()));
+        } catch {
+          // The same.
         }
         const sessionAnswer = second[i * 3 + 1];
         // The only source of a badge's minutes. Its query failing is not Twitch reporting none.
@@ -918,21 +1170,50 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
   // lists still shows up. A request of its own, so it can never cost the poll: every failure,
   // 401 and 429 included, is "unknown".
   let rewardGroups;
+  let subProgress; // The same answer's sub groups, for the Sub badges list only. Same undefined and null.
   const inventoryIds = new Set(campaigns.map((c) => c.id));
   if ((liveChannels.length && options.askRewards) || liveChannels.some((c) => (c.campaigns || []).some((x) => !inventoryIds.has(x.id)))) {
     // A slow answer must not hold the poll: after REWARD_WAIT_MS it counts as unknown.
     let timer;
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REWARD_WAIT_MS); });
+    // The sub list must never cost tracking its reward inventory.
+    const subsOf = (answer) => { try { return parseSubProgress(answer); } catch { return null; } };
     try {
       const asked = run(token, [{ name: 'ViewerRewardDropInventory', variables: {} }], ctx)
-        .then(([answer]) => parseRewardInventory(answer), () => null);
-      rewardGroups = await Promise.race([asked, late]);
+        .then(([answer]) => ({ groups: parseRewardInventory(answer), subs: subsOf(answer) }), () => null);
+      const got = await Promise.race([asked, late]);
+      rewardGroups = got?.groups ?? null;
+      subProgress = got?.subs ?? null;
     } catch {
       rewardGroups = null;
+      subProgress = null;
     } finally {
       clearTimeout(timer);
     }
   }
 
-  return { campaigns, rewards, channels, session: sessions[0] ?? null, sessions, rewardGroups, seenBadges, working: ctx.working };
+  // Earned rewards, for the Sub badges list only (options.askEarned: background.js earnedDue). Inventory
+  // gives them only on Twitch's newer hash, so they are asked on their own, capped like the reward
+  // inventory and never able to cost the poll: any failure is null, "not read".
+  let earnedList = earned;
+  let askedEarned = false; // Whether it was really sent, for background.js's rate limit.
+  if (!Array.isArray(earnedList) && options.askEarned) {
+    askedEarned = true;
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REWARD_WAIT_MS); });
+    const read = (answer) => {
+      if (needsIntegrity(answer) || isStale(answer)) return null;
+      try { return parseEarnedGroups(answer?.data?.currentUser?.inventory, errorsOf(answer)); } catch { return null; }
+    };
+    try {
+      const asked = run(token, [{ name: 'BadgeCollectionEarnedRewards', variables: {} }], ctx).then(([answer]) => read(answer), () => null);
+      earnedList = await Promise.race([asked, late]);
+    } catch {
+      earnedList = null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return { campaigns, rewards, earned: earnedList, askedEarned, channels, session: sessions[0] ?? null, sessions, rewardGroups, subProgress, seenBadges, seenSubBadges, working: ctx.working };
 }

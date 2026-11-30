@@ -306,6 +306,153 @@ export function closeFirst(rows, state) {
   return `Close ${stream.displayName || stream.login} first: Twitch counts one channel at a time.`;
 }
 
+/**
+ * Time left on a sub badge, the way Twitch's own Sub Drops card shows it ("2D", hovjsyy's screenshot,
+ * 2026-11-29): whole days rounded up, then hours, then minutes. How Twitch rounds is not known.
+ */
+export function timeLeft(end, now) {
+  const ms = end - now;
+  if (!(ms > 0)) return '';
+  if (ms >= 86400000) return `${Math.ceil(ms / 86400000)}D`;
+  if (ms >= 3600000) return `${Math.ceil(ms / 3600000)}H`;
+  return `${Math.ceil(ms / 60000)}M`;
+}
+
+/** What a sub badge asks for. Twitch counts a gifted sub the same as a bought one. */
+export const subNeed = (n) => `Subscribe or gift ${n === 1 ? 'a sub' : `${n} subs`}`;
+
+const LOGIN = /^[a-z0-9_]{2,25}$/;
+
+// Owner of the global sub badge campaigns in the sitewide list (OSRS Hardcore Worlds, Horde and
+// Alliance Badges, DOOM, Gallica, Warrior Jar Alexander on 2026-11-29). A heuristic hovjsyy chose:
+// the list names no reward, so a Twitch Gaming sub drop that gives an emote would be listed too.
+export const GLOBAL_SUB_OWNER = 'Twitch Gaming';
+
+/**
+ * The sitewide list's (storage directory) global sub drops that have not ended: owner Twitch Gaming,
+ * one per sub drop, keyed as a seen sub badge is (campaign/group), since a drop's ID is its group's.
+ */
+export function globalSubDrops(directory, now) {
+  const out = [];
+  for (const c of objects(directory?.campaigns)) {
+    if (c.kind !== 'drop' || c.owner !== GLOBAL_SUB_OWNER || typeof c.id !== 'string' || !c.name || !(now < c.endAt)) continue;
+    for (const d of objects(c.subDrops)) {
+      if (typeof d.id !== 'string' || !d.id || !(d.subs > 0)) continue;
+      const badge = typeof c.badge?.name === 'string' && c.badge.name ? c.badge : null; // twitch.js matchGlobalBadges.
+      out.push({ key: `${c.id}/${d.id}`, campaignId: c.id, campaign: c.name, game: c.game, art: c.art, badge, subs: d.subs, endAt: c.endAt });
+    }
+  }
+  return out;
+}
+
+// How often the earned rewards are asked while a global sub badge row could show (background.js).
+export const EARNED_EVERY_MS = 15 * 60000;
+// The gap instead when the Badges tab is opened (hovjsyy, 2026-11-29: "instantly check when I open the
+// badges tab"), so flipping tabs asks at most once a minute.
+export const EARNED_OPEN_MS = 60000;
+
+/**
+ * Whether to ask Twitch's earned rewards this poll: the sitewide list has a global sub drop that has
+ * not ended, and the last ask (askedAt, success or not) is `every` old or there was none.
+ */
+export function earnedDue(directory, askedAt, now, every = EARNED_EVERY_MS) {
+  if (!globalSubDrops(directory, now).length) return false;
+  return !(now - askedAt < every);
+}
+
+/**
+ * The Sub badges list: badges that need bought or gifted subs, seen on opened channels (seen:
+ * storage seenSubBadges), and the global ones in the sitewide list (directory: storage directory),
+ * shown by campaign and game art until a channel in that game shows the badge itself. Listed only,
+ * never tracked: no progress, since whether Twitch reports a sub
+ * count is not known. Left out: ended, earned or earned for now (claimed: storage subClaimed, from the
+ * channel page; state.subSeen, from the reward inventory; state.subEarned, Inventory's earned rewards),
+ * and owned (a BADGE in the owned list).
+ * Anything unknown stays listed. open: an open live channel that runs the campaign, the only place a
+ * channel is known from, since none is stored. Fewest subs first, then soonest end.
+ */
+export function subBadges({ state, seen, claimed, directory }, now) {
+  const done = new Set(objects(claimed).filter((x) => now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`));
+  for (const g of objects(state?.subSeen?.groups)) {
+    if (['CLAIMED', 'CLAIMABLE'].includes(g.status) || now < g.nextEligibleAt) done.add(`${g.campaignId}/${g.id}`);
+  }
+  // Earned, from Twitch's earnedDropRewards (parseEarnedGroups): Horde and Alliance on 2026-11-29.
+  // Inventory's names the group; BadgeCollectionEarnedRewards' only the campaign and the reward, so a
+  // row is also done when one of its rewards is earned, or when its campaign has an earned reward and
+  // the sitewide list says that campaign has one drop, this one (all of 2026-11-29's global ones).
+  const earned = objects(state?.subEarned?.groups).filter((g) => typeof g.campaignId === 'string');
+  for (const g of earned) if (typeof g.id === 'string') done.add(`${g.campaignId}/${g.id}`);
+  const earnedRewards = new Set(earned.map((g) => g.rewardId).filter((id) => typeof id === 'string'));
+  const earnedIn = new Set(earned.map((g) => g.campaignId));
+  const oneDrop = new Set(objects(directory?.campaigns).filter((c) => c.drops === 1).map((c) => c.id));
+  const earnedHere = (campaignId, rewardIds) => rewardIds.some((id) => earnedRewards.has(id)) || (earnedIn.has(campaignId) && oneDrop.has(campaignId));
+  const live = objects(state?.streams).filter((s) => typeof s.login === 'string' && LOGIN.test(s.login) && !['offline', 'unknown'].includes(s.channelState));
+  const runs = (s, id) => (s.campaignIds || []).includes(id) || objects(s.badges).some((b) => b.id === id);
+  const out = [];
+  const keys = new Set();
+  // Its game's category, from the sitewide list (a seen badge keeps no game): where to find a channel to sub on.
+  const games = new Map(objects(directory?.campaigns).filter((c) => typeof c.id === 'string' && c.game).map((c) => [c.id, c.game]));
+  const browse = (campaignId) => {
+    const game = games.get(campaignId);
+    const href = game ? categoryUrl(game) : null;
+    return href ? { label: `Browse ${game}`, href } : null;
+  };
+  for (const b of objects(seen)) {
+    const key = `${b.campaignId}/${b.id}`;
+    // scope 'channel': a channel's own, stored by the first build (mergeSubBadges drops it at the next write).
+    if (!b.id || !b.campaignId || !b.name || !(b.subs > 0) || b.scope === 'channel' || keys.has(key)) continue;
+    keys.add(key);
+    if (!(now < b.endAt) || done.has(key)) continue;
+    const ids = Array.isArray(b.rewardIds) ? b.rewardIds : [];
+    if (ids.length && ids.every((id) => rewardOwned(state, id, now) === true)) continue;
+    if (earnedHere(b.campaignId, ids)) continue;
+    const ch = live.find((s) => runs(s, b.campaignId));
+    out.push({
+      id: key,
+      name: b.name,
+      art: (Array.isArray(b.art) ? b.art : []).map(httpsOr).filter(Boolean),
+      campaign: b.campaign && b.campaign !== b.name ? b.campaign : '',
+      need: subNeed(b.subs),
+      subs: b.subs,
+      endAt: b.endAt,
+      open: ch ? { name: ch.displayName || ch.login, href: `https://www.twitch.tv/${ch.login}` } : null,
+      browse: browse(b.campaignId),
+    });
+  }
+  // Not seen on a channel yet: the campaign stands in for the badge, its game's box art for the badge's.
+  for (const g of globalSubDrops(directory, now)) {
+    if (keys.has(g.key)) continue;
+    keys.add(g.key);
+    if (done.has(g.key) || earnedHere(g.campaignId, [])) continue;
+    const ch = live.find((s) => runs(s, g.campaignId));
+    // The badge guessed by name from Twitch's global badges, else the game's box art.
+    const badgeArt = (Array.isArray(g.badge?.art) ? g.badge.art : []).map(httpsOr).filter(Boolean);
+    const box = httpsOr(g.art);
+    const name = g.badge?.name || g.campaign;
+    out.push({
+      id: g.key,
+      name,
+      art: badgeArt.length ? badgeArt : box ? [box] : [],
+      campaign: name !== g.campaign ? g.campaign : g.game && g.game !== g.campaign ? g.game : '',
+      need: subNeed(g.subs),
+      subs: g.subs,
+      endAt: g.endAt,
+      open: ch ? { name: ch.displayName || ch.login, href: `https://www.twitch.tv/${ch.login}` } : null,
+      browse: browse(g.campaignId),
+    });
+  }
+  return out
+    .sort((a, b) => a.subs - b.subs || byEnd(a, b))
+    // left: the pill ("2D"); ends: its tooltip, the date; urgency: its colour.
+    .map(({ subs, endAt, ...shown }) => ({ ...shown, left: timeLeft(endAt, now), ends: endsText(endAt, now), urgency: urgency(endAt, now) }));
+}
+
+/** How soon a sub badge ends, for its pill's colour (hovjsyy, 2026-11-30): under a day, under three, or later. */
+export function urgency(end, now) {
+  const ms = end - now;
+  return ms < 86400000 ? 'soon' : ms < 3 * 86400000 ? 'near' : 'later';
+}
+
 /** Why the saved list could not be loaded, worded for this tab, which has its own button. */
 export function badgesListError(error) {
   if (!error) return '';

@@ -1,9 +1,17 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, loginPrint, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
 import { logEntry, addMinute } from './lib/minutelog.js';
 import { extractOps, addPageOps, pageKind, MAX_PAGE_OPS } from './lib/pageops.js';
+import { earnedDue, EARNED_EVERY_MS, EARNED_OPEN_MS } from './lib/badges.js';
+
+// When Twitch's earned rewards were last asked (badges.js earnedDue), tried or not, so a failing ask
+// is not repeated every poll. One number; a new service worker asks again at its first poll.
+let earnedAskedAt = null;
+// The Badges tab was opened (message 'earned'): the next poll asks with EARNED_OPEN_MS's gap. One flag,
+// cleared by that poll.
+let earnedWanted = false;
 
 const ALARM = 'poll';
 const MAX_TABS = 20;
@@ -214,11 +222,18 @@ async function observe(prev) {
   // Keep channel pages, plus non-channel pages only if they are really playing video (front page).
   const relevant = tabs.filter((t) => t.login || (t.player?.hasVideo && !t.player.paused));
   try {
-    const { hashes, dayRewards, claimedGroups } = await chrome.storage.local.get(['hashes', 'dayRewards', 'claimedGroups']);
+    const { hashes, dayRewards, claimedGroups, directory } = await chrome.storage.local.get(['hashes', 'dayRewards', 'claimedGroups', 'directory']);
     // The reward inventory at least every REWARD_HOLD_MS, for badges no channel lists, and once
     // after a window it read has ended.
     const askRewards = rewardsDue(prev, Date.now());
-    const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards });
+    // Earned rewards, for the Sub badges list, while the sitewide list has a global sub badge.
+    const askEarned = earnedDue(directory, earnedAskedAt, Date.now(), earnedWanted ? EARNED_OPEN_MS : EARNED_EVERY_MS);
+    const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards, askEarned });
+    // Only an ask really sent counts: a poll that failed before it (Inventory) leaves both for the next.
+    if (snap.askedEarned) {
+      earnedAskedAt = Date.now();
+      earnedWanted = false;
+    }
     await saveWorkingHashes(snap.working);
     return {
       ...login,
@@ -227,7 +242,10 @@ async function observe(prev) {
       session: snap.session,
       sessions: snap.sessions,
       rewardGroups: snap.rewardGroups,
+      subProgress: snap.subProgress,
+      subEarned: snap.earned,
       seenBadges: snap.seenBadges,
+      seenSubBadges: snap.seenSubBadges,
       dayRewards: Array.isArray(dayRewards) ? dayRewards : [],
       claimedGroups: Array.isArray(claimedGroups) ? claimedGroups : [],
       streams: relevant.map((t) => ({ ...t, channel: t.login ? snap.channels[t.login] : null })),
@@ -307,6 +325,8 @@ async function acceptCapture(item) {
   let next;
   try {
     next = { ...parseDirectory(item, now), at: now, triedAt: now, error: null };
+    // The global sub badges' own names and art, guessed by name; signed out, so no token goes with it.
+    if (next.campaigns.some((c) => c.subDrops)) next = matchGlobalBadges(next, await fetchGlobalBadges());
   } catch (e) {
     next = failedDirectory(prev, { kind: e instanceof TwitchError ? e.kind : 'bad_response' }, now);
   }
@@ -385,6 +405,9 @@ async function pollOnce() {
   if (obs.loginPrint) await chrome.storage.session.set({ loginPrint: obs.loginPrint }).catch(() => {});
   await recordMinute(prev, obs, next, now).catch(() => {});
   await rememberBadges(obs, now).catch(() => {});
+  // Another account, or none: the last one's done sub badges must not hide this one's.
+  const forget = obs.accountChanged || (next.verdict.code === 'signed_out' && prev?.verdict?.code !== 'signed_out');
+  await rememberSubs(obs.seenSubBadges, null, forget).catch(() => {});
   // Claim reminders off: no claim notification, no CLM. Claims are still marked as notified, so
   // switching it back on later does not bring a burst of old ones.
   const prefs = normalize((await chrome.storage.local.get('settings')).settings);
@@ -455,6 +478,13 @@ let dayRewardWrites = Promise.resolve();
 function acceptDayRewards(item) {
   const parsed = parseDayRewards(item);
   const claims = parseClaimedGroups(item);
+  let subs = null;
+  try {
+    subs = parsePageSubBadges(item, Date.now());
+  } catch {
+    // A shape never seen must not cost the day rewards.
+  }
+  if (subs?.badges.length || subs?.listed.length) rememberSubs(subs.badges, subs, false).catch(() => {});
   if (!parsed?.length && !claims?.listed.length) return Promise.resolve(false);
   dayRewardWrites = dayRewardWrites.then(async () => {
     const stored = await chrome.storage.local.get(['dayRewards', 'claimedGroups']);
@@ -466,9 +496,41 @@ function acceptDayRewards(item) {
   return dayRewardWrites.then(() => true);
 }
 
+/**
+ * Sub badges seen (from a poll or the channel page's answer, storage seenSubBadges) and which ones
+ * this account is done with (the page's answer only, storage subClaimed). Written only on a change,
+ * in the same queue as the day rewards, so a poll and a page answering at once cannot drop each
+ * other's. forget: another account, or none, so subClaimed goes. Bounds: MAX_SEEN_SUBS (mergeSubBadges),
+ * MAX_CLAIMED_GROUPS (mergeClaimedGroups).
+ */
+function rememberSubs(fresh, claims, forget) {
+  dayRewardWrites = dayRewardWrites.then(async () => {
+    const now = Date.now();
+    const stored = await chrome.storage.local.get(['seenSubBadges', 'subClaimed']);
+    const seen = mergeSubBadges(stored.seenSubBadges, fresh, now);
+    const was = Array.isArray(stored.seenSubBadges) ? stored.seenSubBadges : null;
+    const out = {};
+    if (!(was && seen.length === was.length && seen.every((x, i) => x === was[i])) && (seen.length || was)) out.seenSubBadges = seen;
+    if (claims?.listed.length) out.subClaimed = mergeClaimedGroups(forget ? [] : stored.subClaimed, claims, now);
+    if (Object.keys(out).length) await chrome.storage.local.set(out);
+    if (forget && !claims && stored.subClaimed !== undefined) await chrome.storage.local.remove('subClaimed');
+  }).catch(() => {});
+  return dayRewardWrites;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === 'poll') {
     (msg.soon === true ? pollSoon() : poll()).then(reply, () => reply(null));
+    return true;
+  }
+  // The Badges tab opened: earned rewards now, for its Sub badges list, unless asked within a minute.
+  // A poll, so the answer lands in state like any other; pollSoon caps the extra polls.
+  if (msg?.type === 'earned') {
+    chrome.storage.local.get('directory').then(({ directory }) => {
+      if (!earnedDue(directory, earnedAskedAt, Date.now(), EARNED_OPEN_MS)) return null;
+      earnedWanted = true;
+      return pollSoon();
+    }).then(() => reply(true), () => reply(false));
     return true;
   }
   if (msg?.type === 'directory') {
