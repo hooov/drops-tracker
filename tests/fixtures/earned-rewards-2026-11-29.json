@@ -1,0 +1,180 @@
+{
+ "note": "Captured 2026-11-29 from twitch.tv/drops/inventory and /drops/campaigns (hovjsyy's HAR, signed in). inventory: Twitch's own Inventory answer (hash 5327cc77..., fetchRewardCampaigns true), earnedDropRewards trimmed to 4 of 140 edges, gameEventDropsConnection emptied, dropCampaignsInProgress emptied, user ID replaced. horde: the Horde and Alliance Badges campaign from ViewerDropsDashboard the same minute; its sub drop ID is the earned edges' group ID.",
+ "inventory": {
+  "data": {
+   "currentUser": {
+    "id": "0",
+    "inventory": {
+     "dropCampaignsInProgress": [],
+     "gameEventDropsConnection": {
+      "edges": [],
+      "pageInfo": {
+       "hasNextPage": false
+      }
+     },
+     "earnedDropRewards": {
+      "edges": [
+       {
+        "node": {
+         "id": "b497eb8f-e34f-11f1-bff9-0a58a9feac02",
+         "item": {
+          "id": "b497eb8f-e34f-11f1-bff9-0a58a9feac02",
+          "distributionType": "BADGE",
+          "name": "RuneScape GnomePlush",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/61485d82-616b-44c0-9130-a38736009910.png",
+          "redemptionURL": "https://www.twitch.tv",
+          "redemptionURLParam": null,
+          "__typename": "DropsReward"
+         },
+         "campaign": {
+          "id": "1f04121b-9c6b-4ae8-bdd5-9833c96a64ae",
+          "brandName": "",
+          "detailsURL": "https://www.twitch.tv/drops/campaigns",
+          "ownerType": "UNSPECIFIED",
+          "__typename": "DropsCampaign"
+         },
+         "group": {
+          "id": "cb6a58a2-e350-11f1-90f7-0a58a9feac02",
+          "__typename": "DropsRewardGroup"
+         },
+         "status": "CLAIMED",
+         "earnedAt": "2026-11-29T23:35:26.762Z",
+         "isConnected": false,
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       },
+       {
+        "node": {
+         "id": "8aada31e-d18c-11f1-a5bd-0a58a9feac02",
+         "item": {
+          "id": "8aada31e-d18c-11f1-a5bd-0a58a9feac02",
+          "distributionType": "BADGE",
+          "name": "Golden Iguana",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/badges/v1/62c3816a-87d6-4ca0-bce0-fca6bcfa719f/3",
+          "redemptionURL": "https://blog.twitch.tv/en/2026/11/17/the-wait-is-over-gtavi-is-live/",
+          "redemptionURLParam": null,
+          "__typename": "DropsReward"
+         },
+         "campaign": {
+          "id": "b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0",
+          "brandName": "",
+          "detailsURL": "https://blog.twitch.tv/en/2026/11/17/the-wait-is-over-gtavi-is-live/",
+          "ownerType": "UNSPECIFIED",
+          "__typename": "DropsCampaign"
+         },
+         "group": {
+          "id": "c7e4cd08-d18f-11f1-a716-0a58a9feac02",
+          "__typename": "DropsRewardGroup"
+         },
+         "status": "CLAIMED",
+         "earnedAt": "2026-11-23T22:06:50.25Z",
+         "isConnected": false,
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       },
+       {
+        "node": {
+         "id": "3a6ee97e-d6eb-11f1-a83f-0a58a9feac02",
+         "item": {
+          "id": "3a6ee97e-d6eb-11f1-a83f-0a58a9feac02",
+          "distributionType": "BADGE",
+          "name": "Alliance Badge",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/4db8b910-8e27-4484-9ffd-ebe8940b2817.png",
+          "redemptionURL": "https://www.twitch.tv/",
+          "redemptionURLParam": null,
+          "__typename": "DropsReward"
+         },
+         "campaign": {
+          "id": "3e27da93-de21-4977-91db-e889991c7ff1",
+          "brandName": "",
+          "detailsURL": "https://help.twitch.tv/s/article/twitch-chat-badges-guide ",
+          "ownerType": "UNSPECIFIED",
+          "__typename": "DropsCampaign"
+         },
+         "group": {
+          "id": "b205eb5c-d24f-11f1-a440-0a58a9feac02",
+          "__typename": "DropsRewardGroup"
+         },
+         "status": "CLAIMED",
+         "earnedAt": "2026-11-06T00:48:42.515Z",
+         "isConnected": true,
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       },
+       {
+        "node": {
+         "id": "e0cbe407-d6ea-11f1-96c0-0a58a9feac02",
+         "item": {
+          "id": "e0cbe407-d6ea-11f1-96c0-0a58a9feac02",
+          "distributionType": "BADGE",
+          "name": "Horde Badge",
+          "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/a3a4f577-529a-41d0-9021-1ce261bd977e.png",
+          "redemptionURL": "https://www.twitch.tv/",
+          "redemptionURLParam": null,
+          "__typename": "DropsReward"
+         },
+         "campaign": {
+          "id": "3e27da93-de21-4977-91db-e889991c7ff1",
+          "brandName": "",
+          "detailsURL": "https://help.twitch.tv/s/article/twitch-chat-badges-guide ",
+          "ownerType": "UNSPECIFIED",
+          "__typename": "DropsCampaign"
+         },
+         "group": {
+          "id": "b205eb5c-d24f-11f1-a440-0a58a9feac02",
+          "__typename": "DropsRewardGroup"
+         },
+         "status": "CLAIMED",
+         "earnedAt": "2026-11-06T00:48:42.515Z",
+         "isConnected": true,
+         "__typename": "EarnedDropReward"
+        },
+        "__typename": "EarnedDropRewardEdge"
+       }
+      ],
+      "__typename": "EarnedDropRewardConnection"
+     },
+     "__typename": "Inventory"
+    },
+    "__typename": "User"
+   }
+  }
+ },
+ "horde": {
+  "id": "3e27da93-de21-4977-91db-e889991c7ff1",
+  "name": "Horde and Alliance Badges",
+  "owner": {
+   "id": "d32de13d-937e-4196-8198-1a7f875f295a",
+   "name": "Twitch Gaming",
+   "__typename": "Organization"
+  },
+  "game": {
+   "id": "18122",
+   "displayName": "World of Warcraft",
+   "boxArtURL": "https://static-cdn.jtvnw.net/ttv-boxart/18122-120x160.jpg",
+   "__typename": "Game"
+  },
+  "status": "ACTIVE",
+  "startAt": "2026-11-04T16:00:00Z",
+  "endAt": "2026-12-01T07:58:59.999Z",
+  "detailsURL": "https://help.twitch.tv/s/article/twitch-chat-badges-guide ",
+  "accountLinkURL": "https://www.twitch.tv/",
+  "self": {
+   "isAccountConnected": true,
+   "__typename": "DropCampaignSelfEdge"
+  },
+  "timeBasedDrops": [
+   {
+    "id": "b205eb5c-d24f-11f1-a440-0a58a9feac02",
+    "requiredMinutesWatched": 0,
+    "requiredSubs": 1,
+    "requiredTurboSubs": 0,
+    "__typename": "TimeBasedDrop"
+   }
+  ],
+  "__typename": "DropCampaign"
+ }
+}

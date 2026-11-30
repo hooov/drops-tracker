@@ -19,6 +19,7 @@ const MAX_BADGE_DROPS = 20; // Two per campaign seen.
 const MAX_CHANNEL_CAMPAIGNS = 20; // Two seen on one channel (2026-11-19); bounds a dismissed-campaign flood.
 const MAX_TEXT = 200;
 const MAX_SUB_DROPS = 5; // Sub drops kept per sitewide campaign; one each on 2026-11-29, three on GTAVI's.
+export const MAX_EARNED_GROUPS = 500; // Earned reward groups kept (subEarned); 127 on one account, 2026-11-29.
 const HASH = /^[0-9a-f]{64}$/;
 
 /** Known good hashes, tried in order. Inventory's second is the one Twitch's page used on 2026-11-06. */
@@ -227,6 +228,31 @@ export function parseRewards(inventory, errors = []) {
   return { ids: null, complete: false };
 }
 
+/**
+ * The reward groups this account has earned, from Inventory's earnedDropRewards (2026-11-29, Twitch's
+ * own Inventory page: 140 rewards, each with its campaign and group ID; Horde and Alliance Badge under
+ * the sitewide sub drop's own campaign and drop ID). For the Sub badges list only (tracker state
+ * subEarned): a sub badge whose group is here is done. CLAIMED or CLAIMABLE, as for the reward
+ * inventory's sub groups. null (keep the last list) when the field is missing, fails, or has an error
+ * of its own: a partial list would bring back rows already proven done. Bound: MAX_EARNED_GROUPS,
+ * one per group; a cut list only leaves rows listed.
+ */
+export function parseEarnedGroups(inventory, errors = []) {
+  const edges = inventory?.earnedDropRewards?.edges;
+  if (!Array.isArray(edges) || errors.some((e) => !Array.isArray(e?.path) || e.path[2] === 'earnedDropRewards')) return null;
+  const out = new Map();
+  for (const x of edges) {
+    const n = x?.node;
+    const campaignId = n?.campaign?.id;
+    const id = n?.group?.id;
+    if (typeof campaignId !== 'string' || !campaignId || typeof id !== 'string' || !id) continue;
+    if (!['CLAIMED', 'CLAIMABLE'].includes(n.status)) continue;
+    out.set(claimKey(campaignId, id), { campaignId, id });
+    if (out.size >= MAX_EARNED_GROUPS) break;
+  }
+  return [...out.values()];
+}
+
 /** The essential answer. Anything doubtful here must fail the poll, never read as "no drops". */
 export function parseInventory(item) {
   if (needsIntegrity(item)) throw new TwitchError('api_changed', 'Twitch now requires an integrity check');
@@ -264,7 +290,10 @@ export function parseInventory(item) {
   if (watchDrops.length && !watchDrops.some((d) => typeof d.self?.currentMinutesWatched === 'number')) {
     throw new TwitchError('bad_response', 'Inventory had an unexpected shape');
   }
-  return { campaigns: list, rewards: parseRewards(inventory, errors) };
+  // The Sub badges list's earned groups must never cost tracking its Inventory.
+  let earned;
+  try { earned = parseEarnedGroups(inventory, errors); } catch { earned = null; }
+  return { campaigns: list, rewards: parseRewards(inventory, errors), earned };
 }
 
 const httpsOr = (url) => {
@@ -1063,7 +1092,7 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
     ...unique.map((channel) => ({ name: 'VideoPlayerStreamInfoOverlayChannel', variables: { channel } })),
   ], ctx);
 
-  const { campaigns, rewards } = parseInventory(first[0]);
+  const { campaigns, rewards, earned } = parseInventory(first[0]);
   const channels = {};
   unique.forEach((login, i) => { channels[login] = parseChannel(login, first[i + 1]); });
   // The category each stream is in, for earnsHere, and as channel.gameId for the tracker (Twitch's
@@ -1146,5 +1175,5 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
     }
   }
 
-  return { campaigns, rewards, channels, session: sessions[0] ?? null, sessions, rewardGroups, subProgress, seenBadges, seenSubBadges, working: ctx.working };
+  return { campaigns, rewards, earned, channels, session: sessions[0] ?? null, sessions, rewardGroups, subProgress, seenBadges, seenSubBadges, working: ctx.working };
 }

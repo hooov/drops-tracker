@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   parseSubBadges, parsePageSubBadges, mergeSubBadges, parseSubProgress, mergeClaimedGroups, MAX_SEEN_SUBS, SEEN_AGAIN_MS, parseDirectory,
-  parseGlobalBadges, fetchGlobalBadges, matchGlobalBadges,
+  parseGlobalBadges, fetchGlobalBadges, matchGlobalBadges, parseInventory, parseEarnedGroups, MAX_EARNED_GROUPS,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
 import { subBadges, subNeed, globalSubDrops, timeLeft } from '../extension/lib/badges.js';
@@ -311,6 +311,57 @@ test('timeLeft: Twitch\'s pill, days rounded up, then hours, then minutes; nothi
   assert.equal(timeLeft(end, end - 1), '1M');
   assert.equal(timeLeft(end, end), '');
   assert.equal(timeLeft(NaN, end), '', 'never "NaND"');
+});
+
+// hovjsyy owns Horde and Alliance (earned 2026-11-06), and the panel still listed them on 2026-11-29:
+// the sitewide row has no reward ID for the owned list. Twitch's own Inventory answer names the
+// campaign and group of each earned reward, and they are the sitewide sub drop's own.
+const earnedCapture = load('earned-rewards-2026-11-29.json');
+const HORDE = '3e27da93-de21-4977-91db-e889991c7ff1';
+const HORDE_GROUP = 'b205eb5c-d24f-11f1-a440-0a58a9feac02';
+const T29 = Date.parse('2026-11-29T18:00:00Z');
+
+test('a global sub badge in Inventory\'s earned rewards is left out (Horde and Alliance, 2026-11-29)', () => {
+  const directory = parseDirectory({ data: { currentUser: { dropCampaigns: [structuredClone(earnedCapture.horde)] } } }, T29);
+  const obs = { campaigns: [], rewards: { ids: [], complete: true }, session: null, sessions: [], streams: [] };
+  const before = update(undefined, obs, T29);
+  assert.deepEqual(names(subBadges({ state: before, seen: [], claimed: [], directory }, T29)), ['Horde and Alliance Badges']);
+
+  const { earned } = parseInventory(structuredClone(earnedCapture.inventory));
+  assert.ok(earned.some((g) => g.campaignId === HORDE && g.id === HORDE_GROUP));
+  assert.equal(earned.length, 3, 'one per group: Horde and Alliance share theirs');
+  const s = update(before, { ...obs, subEarned: earned }, T29);
+  assert.deepEqual(subBadges({ state: s, seen: [], claimed: [], directory }, T29), []);
+  // Not read this poll (field failed or missing): the last list stays.
+  const later = update(s, { ...obs, subEarned: null }, T29 + 60000);
+  assert.deepEqual(subBadges({ state: later, seen: [], claimed: [], directory }, T29 + 60000), []);
+  // Another account, or signed out: forgotten, so it is listed again.
+  const other = update(later, { ...obs, accountChanged: true }, T29 + 120000);
+  assert.equal(other.subEarned, null);
+  assert.deepEqual(names(subBadges({ state: other, seen: [], claimed: [], directory }, T29 + 120000)), ['Horde and Alliance Badges']);
+  assert.equal(update(later, { error: { kind: 'auth', message: 'Not logged in' } }, T29 + 120000).subEarned, null);
+});
+
+test('earned groups: unknown is never "none", and only CLAIMED or CLAIMABLE counts', () => {
+  const inv = () => structuredClone(earnedCapture.inventory.data.currentUser.inventory);
+  const edges = inv().earnedDropRewards.edges;
+  assert.equal(parseEarnedGroups({}), null, 'missing field');
+  assert.equal(parseEarnedGroups({ earnedDropRewards: null }), null, 'Twitch\'s null for a failed field');
+  assert.equal(parseEarnedGroups(inv(), [{ message: 'service error', path: ['currentUser', 'inventory', 'earnedDropRewards'] }]), null);
+  assert.equal(parseEarnedGroups(inv(), [{ message: 'service error' }]), null, 'an error about nothing named');
+  assert.equal(parseEarnedGroups(inv(), [{ message: 'service error', path: ['currentUser', 'inventory', 'gameEventDrops'] }]).length, 3, 'another field\'s error says nothing about this one');
+  const status = (s) => parseEarnedGroups({ earnedDropRewards: { edges: [{ node: { ...edges[0].node, status: s } }] } }).length;
+  assert.equal(status('CLAIMED'), 1);
+  assert.equal(status('CLAIMABLE'), 1);
+  assert.equal(status('EXPIRED'), 0);
+  assert.equal(status(undefined), 0);
+  assert.deepEqual(parseEarnedGroups({ earnedDropRewards: { edges: [null, {}, { node: { status: 'CLAIMED', campaign: { id: 5 }, group: { id: 'g' } } }] } }), []);
+  const many = Array.from({ length: MAX_EARNED_GROUPS + 10 }, (_, i) => ({ node: { status: 'CLAIMED', campaign: { id: 'c' }, group: { id: `g${i}` } } }));
+  assert.equal(parseEarnedGroups({ earnedDropRewards: { edges: many } }).length, MAX_EARNED_GROUPS);
+  // A shape never seen costs the poll nothing: Inventory still parses.
+  const odd = structuredClone(earnedCapture.inventory);
+  odd.data.currentUser.inventory.earnedDropRewards = { edges: 'x' };
+  assert.equal(parseInventory(odd).earned, null);
 });
 
 test('stored entries of any shape never throw and never show half a row', () => {

@@ -228,6 +228,7 @@ async function observe(prev) {
       sessions: snap.sessions,
       rewardGroups: snap.rewardGroups,
       subProgress: snap.subProgress,
+      subEarned: snap.earned,
       seenBadges: snap.seenBadges,
       seenSubBadges: snap.seenSubBadges,
       dayRewards: Array.isArray(dayRewards) ? dayRewards : [],

@@ -184,7 +184,10 @@ try {
             const campaigns = structuredClone(fixtures.campaigns);
             campaigns[1].timeBasedDrops[0].self.currentMinutesWatched = self.__minutes;
             if (self.__art) campaigns[1].timeBasedDrops[0].benefitEdges[0].benefit.imageAssetURL = self.__art;
-            return { data: { currentUser: { inventory: { dropCampaignsInProgress: campaigns, gameEventDrops: [fixtures.rewardSample] } } } };
+            // earnedDropRewards: a sub badge earned (Horde, as in hovjsyy's Inventory on 2026-11-29), whose
+            // sitewide row the Sub badges step below must leave out.
+            const earnedDropRewards = { edges: [{ node: { id: 'e2e-horde-r', item: { id: 'e2e-horde-r', distributionType: 'BADGE', name: 'Horde Badge' }, campaign: { id: 'e2e-horde' }, group: { id: 'e2e-horde1' }, status: 'CLAIMED', earnedAt: '2026-11-06T00:48:42.515Z' } }] };
+            return { data: { currentUser: { inventory: { dropCampaignsInProgress: campaigns, gameEventDrops: [fixtures.rewardSample], earnedDropRewards } } } };
           }
           case 'VideoPlayerStreamInfoOverlayChannel':
             return { data: { user: v.channel === 'bravo' ? fixtures.channelBravo : fixtures.channelAlpha } };
@@ -1450,7 +1453,11 @@ try {
     subCampaign('e2e-osrs-watch', 'OSRS Hardcore Worlds', 'Old School RuneScape', 'Twitch Gaming', 1.5, [['e2e-bones', 0, 60]]),
     subCampaign('e2e-doom', 'DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Twitch Gaming', 12, [['e2e-doom1', 1]]),
     subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
+    subCampaign('e2e-horde', 'Horde and Alliance Badges', 'World of Warcraft', 'Twitch Gaming', 2, [['e2e-horde1', 1]]),
   ] }, rewardCampaignsAvailableToUser: [] } };
+  // Horde is earned in the polled Inventory (earnedDropRewards), so its row is left out below.
+  const earnedState = await state();
+  assert.deepEqual(earnedState.subEarned?.groups, [{ campaignId: 'e2e-horde', id: 'e2e-horde1' }], 'earned groups kept from the poll');
   // Matched by name against the real GlobalBadges answer (2026-11-29), as acceptCapture does.
   const globalsFx = loadFixture(root, 'global-badges-2026-11-29.json');
   await popup.evaluate(async ([item, globals]) => {
@@ -1466,7 +1473,7 @@ try {
   assert.deepEqual(globalRows, [
     ['OSRS Hardcore Worlds', 'Old School RuneScape', 'Subscribe or gift a sub'],
     ['DOOM: The Dark Ages', 'DOOM: The Dark Ages Badge', 'Subscribe or gift a sub'],
-  ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s and the watch drop left out; DOOM\'s badge found by name');
+  ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s, the watch drop and the earned Horde left out; DOOM\'s badge found by name');
   const globalArt = await popup.$$eval('#sub-list .sub-card', (list) => list.slice(0, 2).map((c) => c.querySelector('.art img')?.getAttribute('src') ?? null));
   // OSRS: no badge has its campaign's name, so its box art (gone here: the e2e serves no image); DOOM: its badge.
   assert.equal(globalArt[1], 'https://static-cdn.jtvnw.net/badges/v1/80e404b7-673b-4ca8-ab69-1779f9685eec/3');

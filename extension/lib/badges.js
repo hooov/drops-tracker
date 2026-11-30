@@ -351,7 +351,8 @@ export function globalSubDrops(directory, now) {
  * shown by campaign and game art until a channel in that game shows the badge itself. Listed only,
  * never tracked: no progress, since whether Twitch reports a sub
  * count is not known. Left out: ended, earned or earned for now (claimed: storage subClaimed, from the
- * channel page; state.subSeen, from the reward inventory), and owned (a BADGE in the owned list).
+ * channel page; state.subSeen, from the reward inventory; state.subEarned, Inventory's earned rewards),
+ * and owned (a BADGE in the owned list).
  * Anything unknown stays listed. open: an open live channel that runs the campaign, the only place a
  * channel is known from, since none is stored. Fewest subs first, then soonest end.
  */
@@ -359,6 +360,10 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   const done = new Set(objects(claimed).filter((x) => now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`));
   for (const g of objects(state?.subSeen?.groups)) {
     if (['CLAIMED', 'CLAIMABLE'].includes(g.status) || now < g.nextEligibleAt) done.add(`${g.campaignId}/${g.id}`);
+  }
+  // Earned, from Inventory's earnedDropRewards (parseEarnedGroups): Horde and Alliance on 2026-11-29.
+  for (const g of objects(state?.subEarned?.groups)) {
+    if (typeof g.campaignId === 'string' && typeof g.id === 'string') done.add(`${g.campaignId}/${g.id}`);
   }
   const live = objects(state?.streams).filter((s) => typeof s.login === 'string' && LOGIN.test(s.login) && !['offline', 'unknown'].includes(s.channelState));
   const runs = (s, id) => (s.campaignIds || []).includes(id) || objects(s.badges).some((b) => b.id === id);
