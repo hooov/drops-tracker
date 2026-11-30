@@ -337,9 +337,11 @@ A row is left out when its campaign has ended, its BADGE is in the owned list, o
 with it: storage `subClaimed` (the page's answer: CLAIMED or CLAIMABLE, or `nextEligibleAt` ahead, kept
 until then; a later answer takes a flag back, and another account or a sign-out removes the key) or
 `state.subSeen` (the reward inventory's sub groups, same rule, forgotten with the account), or
-`state.subEarned` (Inventory's `earnedDropRewards`, every poll: the campaign and group of each reward
-earned, CLAIMED or CLAIMABLE, at most `MAX_EARNED_GROUPS`; a missing or failed list keeps the last one;
-forgotten with the account). The last is the only one that reaches a sitewide row, which has no reward
+`state.subEarned` (`earnedDropRewards`: the campaign and group of each reward earned, CLAIMED or
+CLAIMABLE, at most `MAX_EARNED_GROUPS`; from Inventory when its hash returns it, which the pinned ones
+do not, else from `BadgeCollectionEarnedRewards`, asked on its own while the sitewide list has a global
+sub badge, at most every `EARNED_EVERY_MS` (`earnedDue()`, last ask in memory in background.js), capped
+at 4s; a missing or failed list keeps the last one; forgotten with the account). The last is the only one that reaches a sitewide row, which has no reward
 ID for the owned list (Horde and Alliance, 2026-11-29). Anything unknown keeps it listed. Order: fewest subs, then soonest end. Open goes to
 an open, live channel whose lists carry the campaign, the only channel known, since none is stored;
 with none, no link. The section is hidden until a badge has been seen or the sitewide list has a global

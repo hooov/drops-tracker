@@ -4,6 +4,11 @@ import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from '
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
 import { logEntry, addMinute } from './lib/minutelog.js';
 import { extractOps, addPageOps, pageKind, MAX_PAGE_OPS } from './lib/pageops.js';
+import { earnedDue } from './lib/badges.js';
+
+// When Twitch's earned rewards were last asked (badges.js earnedDue), tried or not, so a failing ask
+// is not repeated every poll. One number; a new service worker asks again at its first poll.
+let earnedAskedAt = null;
 
 const ALARM = 'poll';
 const MAX_TABS = 20;
@@ -214,11 +219,14 @@ async function observe(prev) {
   // Keep channel pages, plus non-channel pages only if they are really playing video (front page).
   const relevant = tabs.filter((t) => t.login || (t.player?.hasVideo && !t.player.paused));
   try {
-    const { hashes, dayRewards, claimedGroups } = await chrome.storage.local.get(['hashes', 'dayRewards', 'claimedGroups']);
+    const { hashes, dayRewards, claimedGroups, directory } = await chrome.storage.local.get(['hashes', 'dayRewards', 'claimedGroups', 'directory']);
     // The reward inventory at least every REWARD_HOLD_MS, for badges no channel lists, and once
     // after a window it read has ended.
     const askRewards = rewardsDue(prev, Date.now());
-    const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards });
+    // Earned rewards, for the Sub badges list, while the sitewide list has a global sub badge.
+    const askEarned = earnedDue(directory, earnedAskedAt, Date.now());
+    if (askEarned) earnedAskedAt = Date.now();
+    const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards, askEarned });
     await saveWorkingHashes(snap.working);
     return {
       ...login,

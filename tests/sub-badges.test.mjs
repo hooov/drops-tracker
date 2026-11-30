@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   parseSubBadges, parsePageSubBadges, mergeSubBadges, parseSubProgress, mergeClaimedGroups, MAX_SEEN_SUBS, SEEN_AGAIN_MS, parseDirectory,
-  parseGlobalBadges, fetchGlobalBadges, matchGlobalBadges, parseInventory, parseEarnedGroups, MAX_EARNED_GROUPS,
+  parseGlobalBadges, fetchGlobalBadges, matchGlobalBadges, parseInventory, parseEarnedGroups, MAX_EARNED_GROUPS, fetchSnapshot,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
-import { subBadges, subNeed, globalSubDrops, timeLeft } from '../extension/lib/badges.js';
+import { subBadges, subNeed, globalSubDrops, timeLeft, earnedDue, EARNED_EVERY_MS } from '../extension/lib/badges.js';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url)));
 const cc = load('channel-campaigns-2026-11-19.json').answer; // GTAVI and Foxtrot's own badge.
@@ -362,6 +362,46 @@ test('earned groups: unknown is never "none", and only CLAIMED or CLAIMABLE coun
   const odd = structuredClone(earnedCapture.inventory);
   odd.data.currentUser.inventory.earnedDropRewards = { edges: 'x' };
   assert.equal(parseInventory(odd).earned, null);
+});
+
+// hovjsyy's extension polls Inventory on its pinned hash (8337eb85), which has no earnedDropRewards
+// (2026-11-29: no earned groups stored after a good poll). Twitch's Inventory page also sends
+// BadgeCollectionEarnedRewards, which answered with the same list (same HAR).
+test('earned rewards are asked on their own when Inventory lacks them, and only when due', async () => {
+  const earnedAnswer = { data: { currentUser: { id: '0', inventory: { earnedDropRewards: structuredClone(earnedCapture.inventory.data.currentUser.inventory.earnedDropRewards) } } } };
+  const fake = (answer) => {
+    const asked = [];
+    const f = async (_url, init) => {
+      const ops = JSON.parse(init.body);
+      asked.push(...ops.map((o) => o.operationName));
+      return new Response(JSON.stringify(ops.map((o) => {
+        if (o.operationName === 'Inventory') return { data: { currentUser: { inventory: { dropCampaignsInProgress: [], gameEventDrops: [] } } } };
+        if (o.operationName === 'BadgeCollectionEarnedRewards') return answer;
+        throw new Error(o.operationName);
+      })));
+    };
+    return { f, asked };
+  };
+  const got = fake(earnedAnswer);
+  const snap = await fetchSnapshot('tok', [], got.f, {}, { askEarned: true });
+  assert.deepEqual(got.asked, ['Inventory', 'BadgeCollectionEarnedRewards']);
+  assert.ok(snap.earned.some((g) => g.campaignId === HORDE && g.id === HORDE_GROUP));
+  const notDue = fake(earnedAnswer);
+  assert.equal((await fetchSnapshot('tok', [], notDue.f, {}, {})).earned, null);
+  assert.deepEqual(notDue.asked, ['Inventory'], 'not asked when not due');
+  // Its failures are "not read", never "nothing earned", and never cost the poll.
+  const blocked = fake({ errors: [{ message: 'failed integrity check', extensions: { code: 'IntegrityCheckFailed' } }], data: null });
+  const b = await fetchSnapshot('tok', [], blocked.f, {}, { askEarned: true });
+  assert.equal(b.earned, null);
+  assert.deepEqual(b.campaigns, []);
+  assert.equal((await fetchSnapshot('tok', [], fake({ data: { currentUser: null } }).f, {}, { askEarned: true })).earned, null);
+  // Due only while the sitewide list has a global sub badge, at most every EARNED_EVERY_MS.
+  const directory = parseDirectory({ data: { currentUser: { dropCampaigns: [structuredClone(earnedCapture.horde)] } } }, T29);
+  assert.equal(earnedDue(directory, null, T29), true);
+  assert.equal(earnedDue(directory, T29 - EARNED_EVERY_MS + 1000, T29), false);
+  assert.equal(earnedDue(directory, T29 - EARNED_EVERY_MS, T29), true);
+  assert.equal(earnedDue(null, null, T29), false);
+  assert.equal(earnedDue(directory, null, Date.parse('2026-12-02T00:00:00Z')), false, 'ended');
 });
 
 test('stored entries of any shape never throw and never show half a row', () => {

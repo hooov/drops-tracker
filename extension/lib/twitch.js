@@ -36,6 +36,9 @@ export const PINNED = {
   // Sent by Twitch's channel page on 2026-11-19 (operation logger), variables { channelID }.
   // Answers signed out; the only place a creator badge campaign was found that day.
   ChannelDropsCampaigns: ['bc073ff0bb13797898f83e93dc8009838545dec95ff7fe92243c8fa3a740f7e7'],
+  // Sent by Twitch's Inventory page on 2026-11-29 (hovjsyy's HAR), no variables: earnedDropRewards,
+  // which the pinned Inventory hashes do not return. For the Sub badges list only.
+  BadgeCollectionEarnedRewards: ['e50adec0c34775a3a1706975ff8744d8d767e51e7bbf426571289241576e902d'],
 };
 const REWARD_WAIT_MS = 4000;
 
@@ -1175,5 +1178,26 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
     }
   }
 
-  return { campaigns, rewards, earned, channels, session: sessions[0] ?? null, sessions, rewardGroups, subProgress, seenBadges, seenSubBadges, working: ctx.working };
+  // Earned rewards, for the Sub badges list only (options.askEarned: background.js earnedDue). Inventory
+  // gives them only on Twitch's newer hash, so they are asked on their own, capped like the reward
+  // inventory and never able to cost the poll: any failure is null, "not read".
+  let earnedList = earned;
+  if (!Array.isArray(earnedList) && options.askEarned) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REWARD_WAIT_MS); });
+    const read = (answer) => {
+      if (needsIntegrity(answer) || isStale(answer)) return null;
+      try { return parseEarnedGroups(answer?.data?.currentUser?.inventory, errorsOf(answer)); } catch { return null; }
+    };
+    try {
+      const asked = run(token, [{ name: 'BadgeCollectionEarnedRewards', variables: {} }], ctx).then(([answer]) => read(answer), () => null);
+      earnedList = await Promise.race([asked, late]);
+    } catch {
+      earnedList = null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return { campaigns, rewards, earned: earnedList, channels, session: sessions[0] ?? null, sessions, rewardGroups, subProgress, seenBadges, seenSubBadges, working: ctx.working };
 }

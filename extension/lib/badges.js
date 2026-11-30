@@ -345,6 +345,18 @@ export function globalSubDrops(directory, now) {
   return out;
 }
 
+// How often the earned rewards are asked while a global sub badge row could show (background.js).
+export const EARNED_EVERY_MS = 15 * 60000;
+
+/**
+ * Whether to ask Twitch's earned rewards this poll: the sitewide list has a global sub drop that has
+ * not ended, and the last ask (askedAt, success or not) is EARNED_EVERY_MS old or there was none.
+ */
+export function earnedDue(directory, askedAt, now) {
+  if (!globalSubDrops(directory, now).length) return false;
+  return !(now - askedAt < EARNED_EVERY_MS);
+}
+
 /**
  * The Sub badges list: badges that need bought or gifted subs, seen on opened channels (seen:
  * storage seenSubBadges), and the global ones in the sitewide list (directory: storage directory),

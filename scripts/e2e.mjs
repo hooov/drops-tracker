@@ -184,11 +184,14 @@ try {
             const campaigns = structuredClone(fixtures.campaigns);
             campaigns[1].timeBasedDrops[0].self.currentMinutesWatched = self.__minutes;
             if (self.__art) campaigns[1].timeBasedDrops[0].benefitEdges[0].benefit.imageAssetURL = self.__art;
-            // earnedDropRewards: a sub badge earned (Horde, as in hovjsyy's Inventory on 2026-11-29), whose
-            // sitewide row the Sub badges step below must leave out.
-            const earnedDropRewards = { edges: [{ node: { id: 'e2e-horde-r', item: { id: 'e2e-horde-r', distributionType: 'BADGE', name: 'Horde Badge' }, campaign: { id: 'e2e-horde' }, group: { id: 'e2e-horde1' }, status: 'CLAIMED', earnedAt: '2026-11-06T00:48:42.515Z' } }] };
-            return { data: { currentUser: { inventory: { dropCampaignsInProgress: campaigns, gameEventDrops: [fixtures.rewardSample], earnedDropRewards } } } };
+            // No earnedDropRewards: the pinned hash does not return it (hovjsyy's storage, 2026-11-29).
+            return { data: { currentUser: { inventory: { dropCampaignsInProgress: campaigns, gameEventDrops: [fixtures.rewardSample] } } } };
           }
+          case 'BadgeCollectionEarnedRewards':
+            // A sub badge earned (Horde, as in hovjsyy's Inventory page on 2026-11-29), whose sitewide
+            // row the Sub badges step below must leave out.
+            self.__earnedAsks = (self.__earnedAsks ?? 0) + 1;
+            return { data: { currentUser: { id: '0', inventory: { earnedDropRewards: { edges: [{ node: { id: 'e2e-horde-r', item: { id: 'e2e-horde-r', distributionType: 'BADGE', name: 'Horde Badge' }, campaign: { id: 'e2e-horde' }, group: { id: 'e2e-horde1' }, status: 'CLAIMED', earnedAt: '2026-11-06T00:48:42.515Z' } }] } } } } };
           case 'VideoPlayerStreamInfoOverlayChannel':
             return { data: { user: v.channel === 'bravo' ? fixtures.channelBravo : fixtures.channelAlpha } };
           case 'DropsHighlightService_AvailableDrops':
@@ -1455,9 +1458,8 @@ try {
     subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
     subCampaign('e2e-horde', 'Horde and Alliance Badges', 'World of Warcraft', 'Twitch Gaming', 2, [['e2e-horde1', 1]]),
   ] }, rewardCampaignsAvailableToUser: [] } };
-  // Horde is earned in the polled Inventory (earnedDropRewards), so its row is left out below.
-  const earnedState = await state();
-  assert.deepEqual(earnedState.subEarned?.groups, [{ campaignId: 'e2e-horde', id: 'e2e-horde1' }], 'earned groups kept from the poll');
+  // Nothing asked for earned rewards while the sitewide list had no global sub badge.
+  assert.equal(await sw.evaluate(() => self.__earnedAsks ?? 0), 0, 'earned rewards not asked with no global sub badge listed');
   // Matched by name against the real GlobalBadges answer (2026-11-29), as acceptCapture does.
   const globalsFx = loadFixture(root, 'global-badges-2026-11-29.json');
   await popup.evaluate(async ([item, globals]) => {
@@ -1465,6 +1467,12 @@ try {
     const now = Date.now();
     await chrome.storage.local.set({ directory: matchGlobalBadges({ ...parseDirectory(item, now), at: now, triedAt: now, error: null }, parseGlobalBadges(globals)) });
   }, [sitewideSubs, globalsFx]);
+  // Now a global sub badge is listed, so the next poll asks the earned rewards: Horde is earned.
+  await poll();
+  await until(popup, async () => (await chrome.storage.local.get('state')).state.subEarned?.groups?.length === 1);
+  assert.deepEqual((await state()).subEarned.groups, [{ campaignId: 'e2e-horde', id: 'e2e-horde1' }], 'earned groups kept from the poll');
+  await poll();
+  assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'not asked again within EARNED_EVERY_MS');
   const tabBefore = await popup.$eval('.tabs [aria-selected="true"]', (t) => t.id);
   await popup.click('#tab-badges');
   await popup.waitForFunction(() => /GTA Sub 2 Badge/.test(document.getElementById('sub-list').textContent));
