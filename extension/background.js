@@ -1,9 +1,17 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
 import { logEntry, addMinute } from './lib/minutelog.js';
 import { extractOps, addPageOps, pageKind, MAX_PAGE_OPS } from './lib/pageops.js';
+import { earnedDue, EARNED_EVERY_MS, EARNED_OPEN_MS } from './lib/badges.js';
+
+// When Twitch's earned rewards were last asked (badges.js earnedDue), tried or not, so a failing ask
+// is not repeated every poll. One number; a new service worker asks again at its first poll.
+let earnedAskedAt = null;
+// The Badges tab was opened (message 'earned'): the next poll asks with EARNED_OPEN_MS's gap. One flag,
+// cleared by that poll.
+let earnedWanted = false;
 
 const ALARM = 'poll';
 const MAX_TABS = 20;
@@ -184,6 +192,22 @@ chrome.webRequest.onBeforeRequest.addListener((details) => {
   });
 }, { urls: ['https://gql.twitch.tv/*'], types: ['xmlhttprequest'] }, ['requestBody']);
 
+/**
+ * Whether the sign-in is another one than the last poll's, from its fingerprint (twitch.js
+ * loginPrint). In chrome.storage.session: one value, in memory, gone when the browser closes. No
+ * cookie event says it: Chrome sends none for a .twitch.tv cookie to an extension that has only
+ * www.twitch.tv (tried 2026-11-24). Nothing to compare with is not a change.
+ */
+async function checkLogin(token) {
+  try {
+    const print = await loginPrint(token);
+    const { loginPrint: before } = await chrome.storage.session.get('loginPrint');
+    return { loginPrint: print, accountChanged: !!before && before !== print };
+  } catch {
+    return {}; // Must never stop tracking.
+  }
+}
+
 async function observe(prev) {
   const cookie = await chrome.cookies.get({ url: 'https://www.twitch.tv', name: 'auth-token' });
   if (!cookie?.value) {
@@ -193,27 +217,42 @@ async function observe(prev) {
       ? { error: { kind: 'api_changed', message: 'Twitch changed how it stores your login' } }
       : { error: { kind: 'auth', message: 'Not logged in to Twitch in this browser' } };
   }
+  const login = await checkLogin(cookie.value);
   const tabs = await readStreams();
   // Keep channel pages, plus non-channel pages only if they are really playing video (front page).
   const relevant = tabs.filter((t) => t.login || (t.player?.hasVideo && !t.player.paused));
   try {
-    const { hashes } = await chrome.storage.local.get('hashes');
+    const { hashes, dayRewards, claimedGroups, directory } = await chrome.storage.local.get(['hashes', 'dayRewards', 'claimedGroups', 'directory']);
     // The reward inventory at least every REWARD_HOLD_MS, for badges no channel lists, and once
     // after a window it read has ended.
     const askRewards = rewardsDue(prev, Date.now());
-    const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards });
+    // Earned rewards, for the Sub badges list, while the sitewide list has a global sub badge.
+    const askEarned = earnedDue(directory, earnedAskedAt, Date.now(), earnedWanted ? EARNED_OPEN_MS : EARNED_EVERY_MS);
+    const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards, askEarned });
+    // Only an ask really sent counts: a poll that failed before it (Inventory) leaves both for the next.
+    if (snap.askedEarned) {
+      earnedAskedAt = Date.now();
+      earnedWanted = false;
+    }
     await saveWorkingHashes(snap.working);
     return {
+      ...login,
       campaigns: snap.campaigns,
       rewards: snap.rewards,
       session: snap.session,
       sessions: snap.sessions,
       rewardGroups: snap.rewardGroups,
+      subProgress: snap.subProgress,
+      subEarned: snap.earned,
+      seenBadges: snap.seenBadges,
+      seenSubBadges: snap.seenSubBadges,
+      dayRewards: Array.isArray(dayRewards) ? dayRewards : [],
+      claimedGroups: Array.isArray(claimedGroups) ? claimedGroups : [],
       streams: relevant.map((t) => ({ ...t, channel: t.login ? snap.channels[t.login] : null })),
     };
   } catch (e) {
-    if (e instanceof TwitchError) return { error: { kind: e.kind, message: e.message } };
-    return { error: { kind: 'bad_response', message: 'Unexpected data from Twitch' } };
+    if (e instanceof TwitchError) return { ...login, error: { kind: e.kind, message: e.message } };
+    return { ...login, error: { kind: 'bad_response', message: 'Unexpected data from Twitch' } };
   }
 }
 
@@ -223,6 +262,15 @@ async function recordMinute(prev, obs, next, now) {
   if (!entry) return;
   const { minuteLog } = await chrome.storage.local.get('minuteLog');
   await chrome.storage.local.set({ minuteLog: addMinute(minuteLog, entry) });
+}
+
+// Badge campaigns seen on open channels, for "Badges not earned yet". Written only when something
+// changed. Bound: MAX_SEEN_BADGES, each dropped when its campaign ends (mergeSeenBadges).
+async function rememberBadges(obs, now) {
+  const { seenBadges } = await chrome.storage.local.get('seenBadges');
+  const next = mergeSeenBadges(seenBadges, obs.seenBadges, now);
+  const same = Array.isArray(seenBadges) && next.length === seenBadges.length && next.every((c, i) => c === seenBadges[i]);
+  if (!same && (next.length || seenBadges !== undefined)) await chrome.storage.local.set({ seenBadges: next });
 }
 
 async function paintBadge(state, prefs) {
@@ -277,6 +325,8 @@ async function acceptCapture(item) {
   let next;
   try {
     next = { ...parseDirectory(item, now), at: now, triedAt: now, error: null };
+    // The global sub badges' own names and art, guessed by name; signed out, so no token goes with it.
+    if (next.campaigns.some((c) => c.subDrops)) next = matchGlobalBadges(next, await fetchGlobalBadges());
   } catch (e) {
     next = failedDirectory(prev, { kind: e instanceof TwitchError ? e.kind : 'bad_response' }, now);
   }
@@ -347,11 +397,17 @@ async function pollOnce() {
   try {
     next = update(prev, obs, now);
   } catch {
-    next = update(prev, { error: { kind: 'bad_response', message: 'Unexpected data from Twitch' } }, now);
+    next = update(prev, { accountChanged: obs.accountChanged, error: { kind: 'bad_response', message: 'Unexpected data from Twitch' } }, now);
   }
   const evs = events(prev, next, now);
   await chrome.storage.local.set({ state: next });
+  // After the state: a worker stopped in between sees the change again, and clears again.
+  if (obs.loginPrint) await chrome.storage.session.set({ loginPrint: obs.loginPrint }).catch(() => {});
   await recordMinute(prev, obs, next, now).catch(() => {});
+  await rememberBadges(obs, now).catch(() => {});
+  // Another account, or none: the last one's done sub badges must not hide this one's.
+  const forget = obs.accountChanged || (next.verdict.code === 'signed_out' && prev?.verdict?.code !== 'signed_out');
+  await rememberSubs(obs.seenSubBadges, null, forget).catch(() => {});
   // Claim reminders off: no claim notification, no CLM. Claims are still marked as notified, so
   // switching it back on later does not bring a burst of old ones.
   const prefs = normalize((await chrome.storage.local.get('settings')).settings);
@@ -414,9 +470,67 @@ chrome.notifications.onClicked.addListener((id) => {
   chrome.tabs.create({ url: 'https://www.twitch.tv/drops/inventory' });
 });
 
+// A repeating reward drop's per-day rewards, and which reward groups are finished, from the answer
+// Twitch's channel page received (page-hook.js). Names and art only (parseDayRewards); group IDs
+// and an end date only (parseClaimedGroups). Bounds: MAX_DAY_GROUPS, MAX_CLAIMED_GROUPS (the merges).
+// One write at a time, so two tabs answering at once cannot drop each other's groups.
+let dayRewardWrites = Promise.resolve();
+function acceptDayRewards(item) {
+  const parsed = parseDayRewards(item);
+  const claims = parseClaimedGroups(item);
+  let subs = null;
+  try {
+    subs = parsePageSubBadges(item, Date.now());
+  } catch {
+    // A shape never seen must not cost the day rewards.
+  }
+  if (subs?.badges.length || subs?.listed.length) rememberSubs(subs.badges, subs, false).catch(() => {});
+  if (!parsed?.length && !claims?.listed.length) return Promise.resolve(false);
+  dayRewardWrites = dayRewardWrites.then(async () => {
+    const stored = await chrome.storage.local.get(['dayRewards', 'claimedGroups']);
+    await chrome.storage.local.set({
+      ...(parsed?.length ? { dayRewards: mergeDayRewards(stored.dayRewards, parsed, Date.now()) } : {}),
+      ...(claims?.listed.length ? { claimedGroups: mergeClaimedGroups(stored.claimedGroups, claims, Date.now()) } : {}),
+    });
+  }).catch(() => {});
+  return dayRewardWrites.then(() => true);
+}
+
+/**
+ * Sub badges seen (from a poll or the channel page's answer, storage seenSubBadges) and which ones
+ * this account is done with (the page's answer only, storage subClaimed). Written only on a change,
+ * in the same queue as the day rewards, so a poll and a page answering at once cannot drop each
+ * other's. forget: another account, or none, so subClaimed goes. Bounds: MAX_SEEN_SUBS (mergeSubBadges),
+ * MAX_CLAIMED_GROUPS (mergeClaimedGroups).
+ */
+function rememberSubs(fresh, claims, forget) {
+  dayRewardWrites = dayRewardWrites.then(async () => {
+    const now = Date.now();
+    const stored = await chrome.storage.local.get(['seenSubBadges', 'subClaimed']);
+    const seen = mergeSubBadges(stored.seenSubBadges, fresh, now);
+    const was = Array.isArray(stored.seenSubBadges) ? stored.seenSubBadges : null;
+    const out = {};
+    if (!(was && seen.length === was.length && seen.every((x, i) => x === was[i])) && (seen.length || was)) out.seenSubBadges = seen;
+    if (claims?.listed.length) out.subClaimed = mergeClaimedGroups(forget ? [] : stored.subClaimed, claims, now);
+    if (Object.keys(out).length) await chrome.storage.local.set(out);
+    if (forget && !claims && stored.subClaimed !== undefined) await chrome.storage.local.remove('subClaimed');
+  }).catch(() => {});
+  return dayRewardWrites;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === 'poll') {
     (msg.soon === true ? pollSoon() : poll()).then(reply, () => reply(null));
+    return true;
+  }
+  // The Badges tab opened: earned rewards now, for its Sub badges list, unless asked within a minute.
+  // A poll, so the answer lands in state like any other; pollSoon caps the extra polls.
+  if (msg?.type === 'earned') {
+    chrome.storage.local.get('directory').then(({ directory }) => {
+      if (!earnedDue(directory, earnedAskedAt, Date.now(), EARNED_OPEN_MS)) return null;
+      earnedWanted = true;
+      return pollSoon();
+    }).then(() => reply(true), () => reply(false));
     return true;
   }
   if (msg?.type === 'directory') {
@@ -425,6 +539,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg?.type === 'directoryCaptured' && sender.tab && sender.url?.startsWith(CAMPAIGNS_PAGE)) {
     acceptCapture(msg.item).then(() => reply(true), () => reply(false));
+    return true;
+  }
+  if (msg?.type === 'dayRewardsCaptured' && sender.tab && sender.url?.startsWith('https://www.twitch.tv/')) {
+    acceptDayRewards(msg.item).then(reply, () => reply(false));
     return true;
   }
   if (msg?.type === 'reloadTab' && Number.isInteger(msg.tabId)) {
