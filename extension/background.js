@@ -1,4 +1,4 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, loginPrint, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, resolveGlobalBadgeGames, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
@@ -321,16 +321,26 @@ let directoryFlight = null;
 
 async function acceptCapture(item) {
   const now = Date.now();
-  const { directory: prev } = await chrome.storage.local.get('directory');
+  const { directory: prev, hashes } = await chrome.storage.local.get(['directory', 'hashes']);
   let next;
+  let resolved = null;
   try {
     next = { ...parseDirectory(item, now), at: now, triedAt: now, error: null };
-    // The global sub badges' own names and art, guessed by name; signed out, so no token goes with it.
-    if (next.campaigns.some((c) => c.subDrops)) next = matchGlobalBadges(next, await fetchGlobalBadges());
+    // Signed out (no token): global badge name-match fallback + live-channel resolution for Twitch
+    // Gaming game campaigns so watch vs sub method, names, reward IDs and badge art fill in without
+    // opening a channel tab. Neither failure can break saving the directory.
+    const [globals, found] = await Promise.all([
+      next.campaigns.some((c) => c.subDrops) ? fetchGlobalBadges() : null,
+      resolveGlobalBadgeGames(next, fetch, hashes ?? {}, now).catch(() => null),
+    ]);
+    if (globals) next = matchGlobalBadges(next, globals);
+    resolved = found;
   } catch (e) {
     next = failedDirectory(prev, { kind: e instanceof TwitchError ? e.kind : 'bad_response' }, now);
   }
   await chrome.storage.local.set({ directory: next });
+  if (resolved?.seenBadges?.length) await rememberBadges({ seenBadges: resolved.seenBadges }, now).catch(() => {});
+  if (resolved?.seenSubBadges?.length) await rememberSubs(resolved.seenSubBadges, null, false).catch(() => {});
   captured?.(next);
   return next;
 }

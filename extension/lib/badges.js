@@ -6,6 +6,9 @@ import { span, day, categoryUrl, directoryError, endsText } from './directory.js
 // minute with or without a stream, and about half answer this field, so it is normally minutes old.
 export const OWNED_FRESH_MS = 30 * 60000;
 
+// Owner of the global badge campaigns in the sitewide list (OSRS, DOOM, Gallica, Winter Drops Fest).
+export const GLOBAL_SUB_OWNER = 'Twitch Gaming';
+
 /**
  * true: an owned list named it. false: a whole and recent list did not (tracker.js mergeRewards).
  * null: unknown, never "not owned". A reward given as a POOL is in no owned list at all
@@ -167,6 +170,7 @@ function seenRow(c, sitewide, state, claimed, left, now) {
   const open = []; // Groups with a reward not proven earned.
   let owned = 0;
   let countable = !c.cut;
+  let solo = null;
   for (const g of objects(c.groups)) {
     const need = groupNeed(c, g, state, now);
     const found = new Set();
@@ -178,8 +182,12 @@ function seenRow(c, sitewide, state, claimed, left, now) {
         // Likely earned (tracker.js leftDrops) is not proof either way.
         const is = has === true ? 'owned' : has === false && r.badge && !left.has(g.id) ? 'missing' : 'unknown';
         counted.set(r.id, is);
+        const art = httpsOr(r.art);
         if (is === 'owned') owned++;
-        else (is === 'missing' ? missing : unknown).push({ name: r.name || c.name, unknown: is === 'unknown', need });
+        else {
+          const entry = { name: r.name || c.name, unknown: is === 'unknown', need, art, badge: !!r.badge };
+          (is === 'missing' ? missing : unknown).push(entry);
+        }
       }
       found.add(counted.get(r.id));
       if (counted.get(r.id) !== 'owned') ids.push(r.id);
@@ -187,6 +195,10 @@ function seenRow(c, sitewide, state, claimed, left, now) {
     if (ids.length) open.push({ need, ids, missing: found.has('missing') });
   }
   if (!counted.size || (owned === counted.size && !c.cut)) return null;
+  const remaining = [...missing, ...unknown];
+  if (counted.size === 1 && !c.cut && remaining.length === 1 && remaining[0].badge) {
+    solo = { name: remaining[0].name, art: remaining[0].art };
+  }
   if (unknown.length) countable = false;
   const status = !missing.length ? 'Cannot tell if earned'
     : !countable ? 'Not all earned'
@@ -195,9 +207,11 @@ function seenRow(c, sitewide, state, claimed, left, now) {
   return {
     kind: missing.length ? 'missing' : 'unknown',
     status,
-    missing: [...missing, ...unknown].map(({ name, unknown: u, need }) => ({
+    solo,
+    missing: remaining.map(({ name, unknown: u, need, art }) => ({
       name,
       unknown: u,
+      ...(art ? { art } : {}),
       ...(perBadge && need ? { watch: lower(need.text) } : {}),
       ...(!u && need?.late && !time.late ? { late: true } : {}),
     })),
@@ -223,18 +237,18 @@ const bySlack = (a, b) => (a.slack ?? Infinity) - (b.slack ?? Infinity) || byEnd
 
 /**
  * The rows of "Badges not earned yet" (drops-tracker#12): badge campaigns seen on opened channels
- * (seen: storage seenBadges), and sitewide ones in the saved All Drops list. One row per campaign;
- * one whose watch badges are all proven earned is left out, even with a sub goal left. Proven: named
- * by the owned list, or its group called claimed by Twitch's channel page (claimed: storage
- * claimedGroups). kind: missing (something is proven not earned), unseen (only listed, and the list
- * names one reward per campaign, so it says nothing about which), unknown.
- * next (drops-tracker#18): the one row to go for now, first in the list: a missing badge that can
- * still be done and can gain today, least slack first. late: no missing badge in it can be done.
- * Bound: MAX_SEEN_BADGES plus the saved list's sitewide campaigns (DIRECTORY_MAX).
+ * or resolved on Load (seen: storage seenBadges), plus sitewide rewards and unresolved Twitch Gaming
+ * watch campaigns in the saved All Drops list. One row per campaign; one whose watch badges are all
+ * proven earned is left out, even with a sub goal left. Single-badge watch campaigns show the badge's
+ * own name and thumbnailURL rather than the campaign's image (which on mixed campaigns can be the sub
+ * badge). Bound: MAX_SEEN_BADGES plus the saved list's matching campaigns (DIRECTORY_MAX).
  */
 export function unearnedBadges({ state, seen, directory, claimed }, now) {
   const listed = new Map(objects(directory?.campaigns)
-    .filter((c) => c.kind === 'reward' && c.sitewide === true && c.id && c.name && c.minutes > 0 && running(c, now))
+    .filter((c) => (
+      ((c.kind === 'reward' && c.sitewide === true) || (c.kind === 'drop' && c.owner === GLOBAL_SUB_OWNER))
+      && c.id && c.name && c.minutes > 0 && running(c, now)
+    ))
     .map((c) => [c.id, c]));
   const done = new Set(objects(claimed).filter((x) => now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`));
   const left = new Set(objects(state?.leftDrops).map((x) => x.id));
@@ -242,41 +256,51 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
   for (const c of objects(seen)) {
     if (!c.id || !c.name || !Array.isArray(c.groups) || !running(c, now)) continue;
     const list = listed.get(c.id);
-    const row = seenRow(c, !!list, state, done, left, now);
+    const row = seenRow(c, list?.kind === 'reward', state, done, left, now);
     listed.delete(c.id);
     if (!row) continue;
+    const { solo, ...rest } = row;
     const browse = c.place ? categoryUrl(c.place.name) : null;
     const info = httpsOr(c.infoUrl) || httpsOr(list?.linkUrl);
+    const name = solo?.name || c.name;
+    const campaign = solo && c.name !== solo.name ? c.name : '';
+    const art = solo?.art || httpsOr(list?.kind === 'reward' ? list.art : null) || httpsOr(c.art) || httpsOr(list?.art);
     out.push({
       id: c.id,
-      name: c.name,
-      art: httpsOr(list?.art) || httpsOr(c.art),
+      name,
+      campaign,
+      art,
+      badgeArt: Boolean(solo?.art),
       endAt: c.endAt,
       ends: endsLine(c.endAt, now),
-      ...row,
+      ...rest,
       where: whereText(c),
       link: browse ? { label: `Browse ${c.place.name}`, href: browse } : info ? { label: 'Details', href: info } : null,
     });
   }
   for (const c of listed.values()) {
+    const isDrop = c.kind === 'drop';
+    const browse = isDrop && c.game ? categoryUrl(c.game) : null;
     const info = httpsOr(c.linkUrl);
     out.push({
       id: c.id,
       name: c.name,
+      campaign: isDrop && c.game && c.game !== c.name ? c.game : '',
       art: httpsOr(c.art),
+      badgeArt: false,
       endAt: c.endAt ?? null,
       ends: endsLine(c.endAt, now),
       kind: 'unseen',
       status: 'Open a channel in it to see its badges',
       missing: [],
-      more: false,
-      // Not the list's own minutes: it does not say a campaign repeats (GTAVI's six days read as 1h).
-      watch: '',
+      more: isDrop && !!c.subs,
+      // Not a reward campaign's minutes: it does not say if it repeats (GTAVI's six days read as 1h).
+      watch: isDrop ? `Watch ${span(c.minutes)}` : '',
       late: false,
       able: false,
       slack: null,
       where: '',
-      link: info ? { label: 'Details', href: info } : null,
+      link: browse ? { label: `Browse ${c.game}`, href: browse } : info ? { label: 'Details', href: info } : null,
     });
   }
   const next = out.filter((r) => r.kind === 'missing' && r.able && r.slack != null).sort(bySlack)[0];
@@ -322,11 +346,6 @@ export function timeLeft(end, now) {
 export const subNeed = (n) => `Subscribe or gift ${n === 1 ? 'a sub' : `${n} subs`}`;
 
 const LOGIN = /^[a-z0-9_]{2,25}$/;
-
-// Owner of the global sub badge campaigns in the sitewide list (OSRS Hardcore Worlds, Horde and
-// Alliance Badges, DOOM, Gallica, Warrior Jar Alexander on 2026-11-29). A heuristic hovjsyy chose:
-// the list names no reward, so a Twitch Gaming sub drop that gives an emote would be listed too.
-export const GLOBAL_SUB_OWNER = 'Twitch Gaming';
 
 /**
  * The sitewide list's (storage directory) global sub drops that have not ended: owner Twitch Gaming,

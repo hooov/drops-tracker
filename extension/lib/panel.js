@@ -691,7 +691,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       row.open = openUnearned.has(r.id); // A poll redraws the list: what was open stays open.
       row.addEventListener('toggle', () => { if (row.isConnected) openUnearned[row.open ? 'add' : 'delete'](r.id); });
       const summary = el('summary');
-      const art = el('div', 'boxart');
+      const art = el('div', r.badgeArt ? 'art' : 'boxart');
       if (r.art) {
         const img = el('img');
         img.loading = 'lazy';
@@ -701,7 +701,9 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         art.append(img);
       }
       const text = el('div', 'row-text');
-      text.append(el('p', 'strong ellipsis', r.name), el('p', 'sub', r.status));
+      text.append(el('p', 'strong ellipsis', r.name));
+      if (r.campaign) text.append(el('p', 'sub ellipsis', r.campaign));
+      text.append(el('p', 'sub', r.status));
       if (r.watch) text.append(el('p', 'sub', r.watch));
       if (r.late) text.append(el('p', 'sub warn', 'Cannot finish before it ends'));
       text.append(el('p', 'sub ellipsis', r.ends));
@@ -714,7 +716,17 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
           m.watch ?? '',
           m.late ? 'cannot finish before it ends' : '',
         ].filter(Boolean).join(', ');
-        more.append(el('p', 'sub', said ? `${m.name}: ${said}` : m.name));
+        const line = el('p', m.art ? 'sub badge-line' : 'sub');
+        if (m.art) {
+          const img = el('img', 'mini-badge');
+          img.loading = 'lazy';
+          img.src = m.art;
+          img.alt = '';
+          img.addEventListener('error', () => img.remove());
+          line.append(img);
+        }
+        line.append(said ? `${m.name}: ${said}` : m.name);
+        more.append(line);
       }
       if (r.more) more.append(el('p', 'sub', 'Some badges may need more than watching.'));
       if (r.where) more.append(el('p', 'sub', r.where));
