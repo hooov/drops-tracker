@@ -86,8 +86,8 @@ button.link { padding: 0; }
 #view-badges .card { padding-bottom: 8px; }
 #view-badges .card:has(.bar) { padding-bottom: 12px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-.refresh-sm { width: 24px; height: 24px; }
-.refresh-sm svg { width: 15px; height: 15px; }
+.round.refresh-sm { width: 24px; height: 24px; }
+.round.refresh-sm svg { width: 15px; height: 15px; }
 /* Both badge lists scroll independently so neither stretches the panel (hovjsyy, 2026-12-01). */
 #unearned-list { max-height: max(108px, min(156px, calc((var(--dt-avail, 600px) - 260px) / 2))); margin-top: 6px; }
 #unearned-list .dir-row summary { align-items: flex-start; gap: 6px; padding: 4px 2px; }
@@ -109,7 +109,7 @@ button.link { padding: 0; }
   scrollbar-color: var(--dt-track) transparent;
 }
 #view-badges .sub-card { padding: 6px 8px; }
-.sub-card + .sub-card { margin-top: 6px; }
+#view-badges .sub-card + .sub-card { margin-top: 6px; }
 .sub-card .art { width: 32px; height: 32px; }
 .sub-card .art img, #unearned-list .art img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .sub-head { display: flex; align-items: flex-start; gap: 6px; }
