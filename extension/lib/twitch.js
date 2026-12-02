@@ -1043,6 +1043,27 @@ export function parseGameChannels(item) {
 }
 
 /**
+ * Active Twitch Gaming game drop campaigns in `directory` that have not yet been resolved into
+ * `seenBadges` (watch drops) or `seenSubBadges` (sub drops). Returns a `{ campaigns }` slice for
+ * `resolveGlobalBadgeGames` so a fresh cached directory can fill missing games signed out without
+ * reopening `/drops/campaigns`.
+ */
+export function unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBadges, now = Date.now()) {
+  const list = Array.isArray(directory?.campaigns) ? directory.campaigns : [];
+  const seenWatch = new Set((Array.isArray(seenBadges) ? seenBadges : []).filter((b) => b?.id).map((b) => b.id));
+  const seenSubs = new Set((Array.isArray(seenSubBadges) ? seenSubBadges : []).filter((s) => s?.campaignId && s?.id).map((s) => claimKey(s.campaignId, s.id)));
+  const campaigns = list.filter((c) => {
+    if (c?.kind !== 'drop' || c.owner !== GLOBAL_BADGE_OWNER || typeof c.id !== 'string' || !c.id || typeof c.game !== 'string' || !c.game) return false;
+    if (c.endAt != null && !(now < c.endAt)) return false;
+    if (c.startAt != null && now < c.startAt) return false;
+    const needWatch = c.minutes > 0 && !seenWatch.has(c.id);
+    const needSub = Array.isArray(c.subDrops) && c.subDrops.some((d) => typeof d?.id === 'string' && d.id && !seenSubs.has(claimKey(c.id, d.id)));
+    return needWatch || needSub;
+  });
+  return { campaigns };
+}
+
+/**
  * Resolves live Twitch Gaming drop campaigns in `directory` by querying live channel IDs per game
  * and calling ChannelDropsCampaigns signed out (no auth token, no tab opened, no watch slot).
  * Only campaigns present in `directory` are kept. Never throws: any failure returns what succeeded.
