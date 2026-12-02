@@ -2,7 +2,7 @@
 // follow Twitch's own "Drops & More" panel; see panel.css.
 import { INTERVALS, normalize, autoReloadNote } from './settings.js';
 import { STALE_MS, channelDrops, leftCards, waitingText } from './chip.js';
-import { CAMPAIGNS_PAGE, directoryRows, directoryError, span, day, countdown } from './directory.js';
+import { CAMPAIGNS_PAGE, directoryRows, directoryError, isFresh, span, day, countdown } from './directory.js';
 import { badgeSections, unearnedBadges, closeFirst, badgesListError, subBadges, globalSubDrops } from './badges.js';
 import { compareMinutes, timelineCells } from './minutelog.js';
 import { debugRows, debugStreams, debugBundle } from './debug.js';
@@ -65,20 +65,21 @@ const TEMPLATE = `
     <div id="view-badges" role="tabpanel" aria-labelledby="tab-badges" hidden>
       <div id="badge-channels"></div>
       <div class="section">
-        <p class="strong label">Badges not earned yet</p>
-        <p class="sub">Sitewide, and game badges on channels you open.</p>
-        <div class="unearned-head">
-          <p id="unearned-status" class="sub" role="status"></p>
-          <button id="unearned-load" class="link" type="button">Load</button>
+        <div class="section-head">
+          <p class="strong">Badges not earned yet</p>
+          <button id="unearned-load" class="round refresh-sm" type="button" title="Refresh badge list" aria-label="Refresh badge list">${RELOAD_ICON}</button>
         </div>
+        <p id="unearned-status" class="sub" role="status"></p>
         <p id="unearned-error" class="sub warn" hidden></p>
         <p id="unearned-close" class="sub" hidden></p>
         <div id="unearned-list" class="dir-list" tabindex="-1" hidden></div>
         <p id="unearned-none" class="sub dir-empty" hidden></p>
       </div>
       <div id="subs" class="section" hidden>
-        <p class="strong label">Sub badges</p>
-        <p class="sub">Subscribe or gift to earn</p>
+        <div class="section-head">
+          <p class="strong">Sub badges</p>
+          <p class="sub">Subscribe or gift to earn</p>
+        </div>
         <div id="sub-list" class="sub-list"></div>
         <p id="subs-none" class="sub dir-empty" hidden>None left among the badges seen so far.</p>
       </div>
@@ -479,16 +480,19 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   }
 
   async function loadDirectory(force) {
-    directoryLoading = true;
-    renderDirectory(Date.now());
-    redrawBadges();
+    const showLoading = force || !isFresh(directory, Date.now());
+    if (showLoading) {
+      directoryLoading = true;
+      renderDirectory(Date.now());
+      redrawBadges();
+    }
     let reply = null;
     try {
       reply = await chrome.runtime.sendMessage({ type: 'directory', force });
     } catch {
       reply = null; // Worker restarting. The saved list below still shows, with its age.
     }
-    directoryLoading = false;
+    if (showLoading) directoryLoading = false;
     if (reply) directory = reply;
     else if (directory?.at == null) directory = { campaigns: [], at: null, error: { kind: 'network' } }; // Never a blank tab.
     if (allShown()) renderDirectory(Date.now());
@@ -513,6 +517,11 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         keepBadges(r.seenBadges, r.claimedGroups);
         keepSubs(r.seenSubBadges, r.subClaimed);
         redrawBadges();
+        // Auto-load when stale/missing (matching All Drops); when fresh, silently resolves any
+        // unresolved Twitch Gaming games signed out without opening a tab.
+        return loadDirectory(false).then(() => {
+          if (badgesShown()) chrome.runtime.sendMessage({ type: 'earned' }).catch(() => {});
+        });
       }).catch(() => {}); // The extension was reloaded under this panel: what is drawn stays.
     }
     if (name === 'settings' && settings.devMode) renderDebug(lastState, Date.now());
@@ -661,15 +670,14 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     }
   }
 
-  // Badges not earned yet. Read from storage only: showing the tab never opens a Twitch page, the
-  // Load button does, as All Drops does when its own tab is shown.
+  // Badges not earned yet. Auto-loads when stale (matching All Drops) and silently resolves any
+  // missing Twitch Gaming game badges signed out when fresh.
   function renderUnearned(state, now) {
     const rows = unearnedBadges({ state, seen: seenBadges, directory, claimed: claimedGroups }, now);
     const hasList = directory?.at != null;
     $('unearned-status').textContent = directoryLoading
-      ? 'Loading. A Twitch tab opens in the background for a moment.'
+      ? (hasList ? 'Updating. A Twitch tab opens in the background for a moment.' : 'Loading. A Twitch tab opens in the background for a moment.')
       : hasList ? `Sitewide list updated ${ago(now - directory.at)}` : 'Sitewide list not loaded';
-    $('unearned-load').textContent = hasList ? 'Load again' : 'Load';
     $('unearned-load').setAttribute('aria-disabled', String(directoryLoading));
     $('unearned-error').textContent = directoryLoading ? '' : badgesListError(directory?.error);
     $('unearned-error').hidden = !$('unearned-error').textContent;
@@ -703,12 +711,25 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       const text = el('div', 'row-text');
       text.append(el('p', 'strong ellipsis', r.name));
       if (r.campaign) text.append(el('p', 'sub ellipsis', r.campaign));
-      text.append(el('p', 'sub', r.status));
-      if (r.watch) text.append(el('p', 'sub', r.watch));
+      if (r.status === 'Not earned yet' && r.watch) {
+        text.append(el('p', 'sub', r.watch));
+      } else {
+        text.append(el('p', 'sub', r.status));
+        if (r.watch) text.append(el('p', 'sub', r.watch));
+      }
       if (r.late) text.append(el('p', 'sub warn', 'Cannot finish before it ends'));
-      text.append(el('p', 'sub ellipsis', r.ends));
+      if (!r.left && r.ends) text.append(el('p', 'sub ellipsis', r.ends));
       summary.append(art, text);
-      if (r.next) summary.append(el('span', 'tag next', 'Next'));
+      if (r.next || r.left) {
+        const pills = el('div', 'row-pills');
+        if (r.next) pills.append(el('span', 'tag next', 'Next'));
+        if (r.left) {
+          const pill = el('span', `left-pill ${r.urgency}`, r.left);
+          pill.title = r.ends;
+          pills.append(pill);
+        }
+        summary.append(pills);
+      }
       const more = el('div', 'dir-more');
       for (const m of r.missing) {
         const said = [
@@ -769,8 +790,23 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         art.append(img);
       }
       const text = el('div', 'card-text');
+      const head = el('div', 'sub-head');
       // Wraps, not cut: the time-left pill takes width a long name needs.
-      text.append(el('p', 'strong name', r.name));
+      head.append(el('p', 'strong name', r.name));
+      if (r.left) {
+        const pill = el('span', `left-pill ${r.urgency}`, r.left);
+        pill.title = r.ends.charAt(0).toUpperCase() + r.ends.slice(1);
+        head.append(pill);
+      }
+      if (r.open) {
+        const a = el('a', 'link open', 'Open');
+        a.href = r.open.href;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        a.title = `Open ${r.open.name} to subscribe or gift`;
+        head.append(a);
+      }
+      text.append(head);
       if (r.campaign) text.append(el('p', 'sub ellipsis', r.campaign));
       if (r.art.length > 1) {
         const pool = el('div', 'pool');
@@ -783,21 +819,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         }
         text.append(pool);
       }
-      top.append(art, text);
-      if (r.left) {
-        const pill = el('span', `left-pill ${r.urgency}`, r.left);
-        pill.title = r.ends.charAt(0).toUpperCase() + r.ends.slice(1);
-        top.append(pill);
-      }
-      if (r.open) {
-        const a = el('a', 'link open', 'Open');
-        a.href = r.open.href;
-        a.target = '_blank';
-        a.rel = 'noreferrer';
-        a.title = `Open ${r.open.name} to subscribe or gift`;
-        top.append(a);
-      }
-      card.append(top, el('p', 'sub need', r.need));
+      text.append(el('p', 'sub need', r.need));
       if (r.browse) {
         const links = el('div', 'dir-links');
         const a = el('a', 'link', r.browse.label);
@@ -805,8 +827,10 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         a.target = '_blank';
         a.rel = 'noreferrer';
         links.append(a);
-        card.append(links);
+        text.append(links);
       }
+      top.append(art, text);
+      card.append(top);
       return card;
     }));
   }

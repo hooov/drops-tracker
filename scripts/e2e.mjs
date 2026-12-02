@@ -918,6 +918,11 @@ try {
   assert.equal(s.verdict.channel, 'AlphaTV');
   assert.equal(s.streams.find((t) => t.login === 'alphatv').channelState, 'eligible');
   await shot('22-badge-earning');
+  // Keep the directory check fresh until the All Drops section installs its /drops/campaigns route.
+  await popup.evaluate(async () => {
+    const now = Date.now();
+    await chrome.storage.local.set({ directory: { campaigns: [], at: null, triedAt: now, error: null } });
+  });
   // The Badges tab. The popup sits over a non-channel page here, so it lists any open channel.
   await popup.click('#tab-badges');
   await popup.waitForFunction(() => /The Two Rings/.test(document.getElementById('view-badges').textContent));
@@ -1039,6 +1044,9 @@ try {
   }, [ccFx, invFx]);
   await advance(1);
   s = await poll();
+  await popup.evaluate(async () => {
+    await chrome.storage.local.set({ directory: { campaigns: [], at: null, triedAt: Date.now(), error: null } });
+  });
   await popup.click('#tab-badges');
   await popup.waitForFunction(() => /Foxtrot Watch Badge/.test(document.getElementById('view-badges').textContent));
   const ccShown = await popup.textContent('#view-badges');
@@ -1059,13 +1067,15 @@ try {
   assert.equal(gtaRow[1], 'Not all earned');
   // Its daily chest, from the reward inventory: today's window done, one of six days granted.
   assert.equal(gtaRow[2], 'Done for today, then 1h on 5 more days');
-  assert.match(gtaRow[3], /^Ends /);
-  assert.deepEqual(gtaRow.slice(4), ['Golden Iguana: watch 1h', 'GTA DVD Chest: cannot tell if earned, done for today, then 1h on 5 more days', 'Some badges may need more than watching.']);
+  assert.deepEqual(gtaRow.slice(3), ['Golden Iguana: watch 1h', 'GTA DVD Chest: cannot tell if earned, done for today, then 1h on 5 more days', 'Some badges may need more than watching.']);
+  const gtaPill = await popup.$eval('#unearned-list .dir-row .left-pill', (p) => [p.textContent, /^Ends /.test(p.title)]);
+  assert.match(gtaPill[0], /^\d+[DHM]$/);
+  assert.equal(gtaPill[1], true);
   assert.equal(await popup.locator('#unearned-list .tag').count(), 0, 'done for today: not Next');
   assert.equal(await popup.isVisible('#unearned-close'), false, 'nothing is Next');
   assert.equal(await popup.textContent('#unearned-status'), 'Sitewide list not loaded');
-  assert.equal(await popup.textContent('#unearned-load'), 'Load');
-  assert.equal(ctx.pages().filter((p) => p.url().includes('/drops/campaigns')).length, 0, 'showing the tab opens no page');
+  assert.equal(await popup.getAttribute('#unearned-load', 'aria-label'), 'Refresh badge list');
+  assert.equal(ctx.pages().filter((p) => p.url().includes('/drops/campaigns')).length, 0, 'fresh placeholder opens no page');
   const seenStored = await popup.evaluate(async () => (await chrome.storage.local.get('seenBadges')).seenBadges);
   assert.equal(/alphatv|10000001|Foxtrot/i.test(JSON.stringify(seenStored)), false, 'no channel is kept');
   assert.equal(await popup.$eval('#unearned-list .dir-links a', (a) => a.href), 'https://www.twitch.tv/directory/game/Grand%20Theft%20Auto%20VI');
@@ -1121,11 +1131,14 @@ try {
   assert.equal(s.verdict.code, 'earning');
   await popup.waitForFunction(() => /Cannot finish before it ends/.test(document.getElementById('unearned-list').textContent));
   const heads = await popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => [...r.querySelectorAll('summary p, summary .tag')].map((p) => p.textContent)));
-  assert.deepEqual(heads.map((h) => h.filter((t) => !/^Ends /.test(t))), [
+  assert.deepEqual(heads, [
     ['Pokemon Evolutions', '0 of 9 owned', 'Each badge: watch 20m on 3 days', 'Next'],
     ['GTAVI Launch Celebration', 'Not all earned', 'Done for today, then 1h on 5 more days'],
-    ['RuneScape Bones', 'OSRS Hardcore Worlds', 'Not earned yet', 'Watch 59m more, 1 of 60 min done', 'Cannot finish before it ends'],
+    ['RuneScape Bones', 'OSRS Hardcore Worlds', 'Watch 59m more, 1 of 60 min done', 'Cannot finish before it ends'],
   ]);
+  const watchPills = await popup.$$eval('#unearned-list .dir-row .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title), getComputedStyle(p).backgroundColor]));
+  assert.equal(watchPills.length, 3, 'every watch badge row shows an expiry timer pill');
+  assert.equal(watchPills[2][2], 'rgb(255, 189, 188)', 'under a day left uses the red tint');
   assert.equal(await popup.textContent('#unearned-close'), 'Close AlphaTV first: Twitch counts one channel at a time.');
   assert.equal(await popup.evaluate(() => document.activeElement?.closest('.dir-row')?.dataset.id), 'b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0', 'the keyboard stays on its row through a redraw');
   await popup.evaluate(() => { for (const r of document.querySelectorAll('#unearned-list .dir-row')) r.open = false; });
@@ -1505,7 +1518,8 @@ try {
   const gtaSub = subRows.find((r) => r.text[0] === 'GTA Sub 2 Badge');
   assert.deepEqual(gtaSub, { text: ['GTA Sub 2 Badge', 'GTAVI Launch Celebration', 'Subscribe or gift 2 subs'], pool: 3, open: false });
   assert.equal(subRows.some((r) => r.text[0] === 'GTA Sub 1 Badge'), false, 'claimed, so not listed');
-  assert.deepEqual(await popup.$$eval('#subs > p', (list) => list.filter((p) => !p.hidden).map((p) => p.textContent)), ['Sub badges', 'Subscribe or gift to earn']);
+  assert.deepEqual(await popup.$$eval('#subs .section-head p', (list) => list.filter((p) => !p.hidden).map((p) => p.textContent)), ['Sub badges', 'Subscribe or gift to earn']);
+  assert.notEqual(await popup.$eval('#sub-list', (x) => getComputedStyle(x).maxHeight), 'none', 'Sub badges list has a bounded scroll container');
   assert.equal(await popup.locator('#subs .bar, #subs input, #subs .toggle').count(), 0, 'no toggle and no bar');
   // The art slot is always there; the e2e serves no badge image, so the img removes itself on error.
   assert.equal(await popup.locator('#sub-list .sub-card .art').count(), subRows.length, 'a badge art slot each');
@@ -1630,33 +1644,38 @@ try {
   await visit.close();
   step('visiting Twitch\'s page refreshes the list by itself and clears the failure; names cannot inject markup');
 
-  // The same saved list in the Badges tab: showing it loads nothing, however old; Load does.
+  // The same saved list in the Badges tab: opening it when stale auto-loads (matching All Drops),
+  // reopening while fresh opens nothing, and the refresh button forces a reload.
   await popup.evaluate(async () => {
     const { directory } = await chrome.storage.local.get('directory');
     await chrome.storage.local.set({ directory: { ...directory, at: directory.at - 3 * 3600000, triedAt: directory.at - 3 * 3600000 } });
   });
+  await fakeLogin();
   const beforeBadges = campaignPageLoads;
   await popup.click('#tab-badges');
   await popup.waitForFunction(() => /Open a channel in it to see its badges/.test(document.getElementById('unearned-list').textContent));
   assert.match(await popup.textContent('#unearned-list'), /Pokémon Night Out Campaign/);
   assert.doesNotMatch(await popup.textContent('#unearned-list'), /Poke Ball/, 'the one reward the list names is not all of it');
-  assert.match(await popup.textContent('#unearned-status'), /^Sitewide list updated 3h \dm ago$/);
-  await popup.waitForTimeout(600);
-  assert.equal(campaignPageLoads, beforeBadges, 'showing the Badges tab must not open a page');
+  await popup.waitForFunction(() => /^Sitewide list updated \d+s ago$/.test(document.getElementById('unearned-status').textContent), null, { timeout: 15000 });
+  assert.equal(campaignPageLoads, beforeBadges + 1, 'opening Badges when stale auto-loads once');
   await popup.screenshot({ path: join(out, '29-badges-sitewide-unseen.png') });
+  // Reopening Badges while fresh opens no page.
+  await popup.click('#tab-mine');
+  await popup.click('#tab-badges');
+  await popup.waitForTimeout(500);
+  assert.equal(campaignPageLoads, beforeBadges + 1, 'reopening Badges while fresh opens nothing');
   await fakeLogin();
-  // By keyboard: while it loads the button says so and does nothing, but keeps the focus.
+  // By keyboard: forcing a refresh dims the icon button, does not double-fire, and keeps focus.
   await popup.focus('#unearned-load');
   await popup.keyboard.press('Enter');
   await popup.waitForFunction(() => document.getElementById('unearned-load').getAttribute('aria-disabled') === 'true');
   assert.equal(await popup.$eval('#unearned-load', (b) => getComputedStyle(b).opacity), '0.5', 'and is dimmed');
   await popup.keyboard.press('Enter');
-  assert.equal(await popup.evaluate(() => document.activeElement?.id), 'unearned-load', 'the focus stays on Load while it loads');
+  assert.equal(await popup.evaluate(() => document.activeElement?.id), 'unearned-load', 'the focus stays on Refresh while it loads');
   await popup.locator('#view-badges').screenshot({ path: join(out, '29b-badges-loading.png') });
-  await popup.waitForFunction(() => /^Sitewide list updated \d+s ago$/.test(document.getElementById('unearned-status').textContent), null, { timeout: 15000 });
+  await popup.waitForFunction(() => document.getElementById('unearned-load').getAttribute('aria-disabled') === 'false', null, { timeout: 15000 });
   assert.equal(await popup.evaluate(() => document.activeElement?.id), 'unearned-load', 'and after it');
-  assert.equal(await popup.getAttribute('#unearned-load', 'aria-disabled'), 'false');
-  assert.equal(campaignPageLoads, beforeBadges + 1);
+  assert.equal(campaignPageLoads, beforeBadges + 2);
   dashboardMode = 'integrity';
   await fakeLogin();
   await popup.click('#unearned-load');
@@ -1665,7 +1684,7 @@ try {
   await until(popup, async () => (await chrome.tabs.query({ url: 'https://www.twitch.tv/drops/campaigns*' })).length === 0);
   dashboardMode = 'ok';
   await popup.click('#tab-all');
-  step('Badges tab: the saved sitewide list with its age; only Load opens a page; a failure says so and keeps it');
+  step('Badges tab: auto-loads when stale, skips when fresh, refresh icon forces reload, failure keeps the list');
 
   // Logged out: says so without opening a page.
   await sw.evaluate(() => chrome.cookies.remove({ url: 'https://www.twitch.tv', name: 'auth-token' }));

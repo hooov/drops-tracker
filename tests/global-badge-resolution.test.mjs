@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseSeenBadges, parseSubBadges, mergeSeenBadges, mergeSubBadges,
-  parseGameChannels, resolveGlobalBadgeGames, PINNED,
+  parseGameChannels, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, PINNED,
 } from '../extension/lib/twitch.js';
 import { update } from '../extension/lib/tracker.js';
 import { unearnedBadges, subBadges } from '../extension/lib/badges.js';
@@ -92,6 +92,16 @@ test('mixed watch+sub campaign shows each badge with its own name and art, not t
   assert.equal(watchRow.art, ROCK_REWARD_IMG, 'watch badge uses its own reward art, not the Dino campaign image');
   assert.equal(watchRow.badgeArt, true);
   assert.equal(watchRow.watch, 'Watch 30m');
+  assert.equal(watchRow.left, '29D');
+  assert.equal(watchRow.urgency, 'later');
+
+  // Urgency shifts under 3 days (near) and under 1 day (soon).
+  const nearAt = Date.parse(END) - 2 * 86400000;
+  const soonAt = Date.parse(END) - 5 * 3600000;
+  const nearRow = unearnedBadges({ state: owning(), seen, directory: null, claimed: [] }, nearAt)[0];
+  const soonRow = unearnedBadges({ state: owning(), seen, directory: null, claimed: [] }, soonAt)[0];
+  assert.deepEqual([nearRow.left, nearRow.urgency], ['2D', 'near']);
+  assert.deepEqual([soonRow.left, soonRow.urgency], ['5H', 'soon']);
 
   assert.equal(subRow.name, 'Two Point Dino');
   assert.equal(subRow.campaign, 'TPM - Winter Drops Fest');
@@ -218,4 +228,24 @@ test('resolveGlobalBadgeGames runs signed out, resolves watch + sub badges, igno
   let asked = 0;
   assert.deepEqual(await resolveGlobalBadgeGames({ campaigns: [directory.campaigns[2]] }, async () => { asked++; return new Response('[]'); }, {}, T0), { seenBadges: [], seenSubBadges: [] });
   assert.equal(asked, 0);
+});
+
+test('unresolvedGlobalBadgeCampaigns picks only active Twitch Gaming campaigns missing from seenBadges or seenSubBadges', () => {
+  const directory = {
+    campaigns: [
+      { kind: 'drop', id: 'camp-tpm', name: 'TPM - Winter Drops Fest', game: 'Two Point Museum', owner: 'Twitch Gaming', minutes: 30, subs: true, subDrops: [{ id: 'grp-dino', subs: 1 }], startAt: T0 - 1000, endAt: Date.parse(END) },
+      { kind: 'drop', id: 'camp-osrs', name: 'OSRS Nostalgia Campaign', game: 'Old School RuneScape', owner: 'Twitch Gaming', minutes: 60, subs: false, startAt: T0 - 1000, endAt: Date.parse(END) },
+      { kind: 'drop', id: 'camp-ended', name: 'Old', game: 'Old Game', owner: 'Twitch Gaming', minutes: 60, subs: false, startAt: T0 - 2000, endAt: T0 - 1 },
+      { kind: 'drop', id: 'camp-future', name: 'Future', game: 'Future Game', owner: 'Twitch Gaming', minutes: 60, subs: false, startAt: T0 + 1000, endAt: Date.parse(END) },
+      { kind: 'drop', id: 'camp-other', name: 'Studio Drop', game: 'Other', owner: 'Other Studio', minutes: 60, subs: false, startAt: T0 - 1000, endAt: Date.parse(END) },
+    ],
+  };
+  assert.deepEqual(unresolvedGlobalBadgeCampaigns(directory, [], [], T0).campaigns.map((c) => c.id), ['camp-tpm', 'camp-osrs']);
+  // Watch resolved for TPM, but its sub drop still missing -> TPM stays unresolved.
+  assert.deepEqual(unresolvedGlobalBadgeCampaigns(directory, [{ id: 'camp-tpm' }, { id: 'camp-osrs' }], [], T0).campaigns.map((c) => c.id), ['camp-tpm']);
+  // Both watch and sub resolved -> nothing left to fetch.
+  assert.deepEqual(unresolvedGlobalBadgeCampaigns(directory, [{ id: 'camp-tpm' }, { id: 'camp-osrs' }], [{ campaignId: 'camp-tpm', id: 'grp-dino' }], T0).campaigns, []);
+  for (const bad of [null, {}, { campaigns: 'x' }]) {
+    assert.deepEqual(unresolvedGlobalBadgeCampaigns(bad, null, null, T0), { campaigns: [] });
+  }
 });

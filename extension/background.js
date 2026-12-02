@@ -1,4 +1,4 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, resolveGlobalBadgeGames, loginPrint, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
@@ -318,6 +318,21 @@ async function autoReloadHung(state, now) {
 // it opens a tab. That page has no video, so it takes no stream slot (measured).
 let captured = null;
 let directoryFlight = null;
+// Rate-limits silent signed-out resolution when the cached directory is already fresh.
+let lastResolveAt = 0;
+const RESOLVE_GAP_MS = 5 * 60000;
+
+async function resolveMissingGlobalBadges(directory, now) {
+  if (!directory?.campaigns?.length || directory.error) return;
+  if (lastResolveAt && now >= lastResolveAt && now - lastResolveAt < RESOLVE_GAP_MS) return;
+  const { seenBadges, seenSubBadges, hashes } = await chrome.storage.local.get(['seenBadges', 'seenSubBadges', 'hashes']);
+  const missing = unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBadges, now);
+  if (!missing.campaigns.length) return;
+  lastResolveAt = now;
+  const resolved = await resolveGlobalBadgeGames(missing, fetch, hashes ?? {}, now).catch(() => null);
+  if (resolved?.seenBadges?.length) await rememberBadges({ seenBadges: resolved.seenBadges }, now).catch(() => {});
+  if (resolved?.seenSubBadges?.length) await rememberSubs(resolved.seenSubBadges, null, false).catch(() => {});
+}
 
 async function acceptCapture(item) {
   const now = Date.now();
@@ -326,6 +341,7 @@ async function acceptCapture(item) {
   let resolved = null;
   try {
     next = { ...parseDirectory(item, now), at: now, triedAt: now, error: null };
+    lastResolveAt = now;
     // Signed out (no token): global badge name-match fallback + live-channel resolution for Twitch
     // Gaming game campaigns so watch vs sub method, names, reward IDs and badge art fill in without
     // opening a channel tab. Neither failure can break saving the directory.
@@ -358,7 +374,10 @@ async function refreshDirectory(force) {
   await leftoverClosed;
   const { directory: prev } = await chrome.storage.local.get('directory');
   const now = Date.now();
-  if (!force && isFresh(prev, now)) return prev;
+  if (!force && isFresh(prev, now)) {
+    await resolveMissingGlobalBadges(prev, now).catch(() => {});
+    return prev;
+  }
   const fail = async (kind) => {
     const next = failedDirectory(prev, { kind }, now);
     await chrome.storage.local.set({ directory: next });
