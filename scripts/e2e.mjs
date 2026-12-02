@@ -177,7 +177,13 @@ try {
     const realNow = Date.now.bind(Date);
     Date.now = () => realNow() + self.__offset;
     self.fetch = async (_url, init) => {
-      const answer = JSON.parse(init.body).map((o) => {
+      const ops = JSON.parse(init.body);
+      if (Array.isArray(ops) && ops[0]?.query?.includes('GameLive')) {
+        self.__gameLiveCalls = (self.__gameLiveCalls ?? 0) + 1;
+        if (self.__gameLiveGate) await self.__gameLiveGate;
+        return new Response(JSON.stringify(ops.map(() => ({ data: { game: null } }))), { status: 200 });
+      }
+      const answer = ops.map((o) => {
         const v = o.variables;
         switch (o.operationName) {
           case 'Inventory': {
@@ -203,7 +209,6 @@ try {
             return { data: { currentUser: { dropCurrentSession: v.channelID === '10000001' ? fixtures.sessionCredited : fixtures.sessionUnrelatedChannelId } } };
         }
       });
-      const ops = JSON.parse(init.body);
       return new Response(JSON.stringify(self.__transform ? self.__transform(answer, ops) : answer), { status: 200 });
     };
   }, fx);
@@ -1520,6 +1525,7 @@ try {
   assert.equal(subRows.some((r) => r.text[0] === 'GTA Sub 1 Badge'), false, 'claimed, so not listed');
   assert.deepEqual(await popup.$$eval('#subs .section-head p', (list) => list.filter((p) => !p.hidden).map((p) => p.textContent)), ['Sub badges', 'Subscribe or gift to earn']);
   assert.notEqual(await popup.$eval('#sub-list', (x) => getComputedStyle(x).maxHeight), 'none', 'Sub badges list has a bounded scroll container');
+  assert.equal(await popup.$$eval('#sub-list .sub-card', (cards) => getComputedStyle(cards[1]).marginTop), '6px', 'sub cards keep compact 6px spacing over .card + .card');
   assert.equal(await popup.locator('#subs .bar, #subs input, #subs .toggle').count(), 0, 'no toggle and no bar');
   // The art slot is always there; the e2e serves no badge image, so the img removes itself on error.
   assert.equal(await popup.locator('#sub-list .sub-card .art').count(), subRows.length, 'a badge art slot each');
@@ -1659,13 +1665,38 @@ try {
   await popup.waitForFunction(() => /^Sitewide list updated \d+s ago$/.test(document.getElementById('unearned-status').textContent), null, { timeout: 15000 });
   assert.equal(campaignPageLoads, beforeBadges + 1, 'opening Badges when stale auto-loads once');
   await popup.screenshot({ path: join(out, '29-badges-sitewide-unseen.png') });
-  // Reopening Badges while fresh opens no page.
+  // Reopening Badges while fresh opens no page. Even while a slow signed-out GameLive lookup is
+  // in flight, Refresh must not be blocked and a fresh capture must close its tab without waiting.
+  await advance(6, 0); // Past RESOLVE_GAP_MS (5m) while directory stays fresh (30m).
+  await popup.evaluate(async () => {
+    const { directory } = await chrome.storage.local.get('directory');
+    await chrome.storage.local.set({
+      directory: {
+        ...directory,
+        campaigns: [
+          ...directory.campaigns,
+          { kind: 'drop', id: 'e2e-tg-hold', name: 'Slow Game Badge', game: 'Slow Game', owner: 'Twitch Gaming', art: null, startAt: Date.now() - 1000, endAt: Date.now() + 86400000, drops: 1, minutes: 30, subs: false },
+        ],
+      },
+    });
+  });
+  await sw.evaluate(() => {
+    self.__gameLiveCalls = 0;
+    self.__gameLiveGate = new Promise((r) => { self.__releaseGameLive = r; });
+  });
   await popup.click('#tab-mine');
   await popup.click('#tab-badges');
-  await popup.waitForTimeout(500);
+  for (let i = 0; i < 30 && !(await sw.evaluate(() => self.__gameLiveCalls)); i++) await popup.waitForTimeout(50);
+  assert.equal(await sw.evaluate(() => self.__gameLiveCalls), 1, 'fresh Badges open kicks off signed-out resolution for unresolved Twitch Gaming games');
   assert.equal(campaignPageLoads, beforeBadges + 1, 'reopening Badges while fresh opens nothing');
+  assert.deepEqual(
+    await popup.$eval('#unearned-load', (b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }),
+    [24, 24],
+    'refresh icon stays 24x24 over .round',
+  );
   await fakeLogin();
-  // By keyboard: forcing a refresh dims the icon button, does not double-fire, and keeps focus.
+  // By keyboard: forcing a refresh while GameLive is still hung must immediately reload and close
+  // the background tab without waiting on GameLive, dim the button, not double-fire, and keep focus.
   await popup.focus('#unearned-load');
   await popup.keyboard.press('Enter');
   await popup.waitForFunction(() => document.getElementById('unearned-load').getAttribute('aria-disabled') === 'true');
@@ -1675,7 +1706,9 @@ try {
   await popup.locator('#view-badges').screenshot({ path: join(out, '29b-badges-loading.png') });
   await popup.waitForFunction(() => document.getElementById('unearned-load').getAttribute('aria-disabled') === 'false', null, { timeout: 15000 });
   assert.equal(await popup.evaluate(() => document.activeElement?.id), 'unearned-load', 'and after it');
-  assert.equal(campaignPageLoads, beforeBadges + 2);
+  assert.equal(campaignPageLoads, beforeBadges + 2, 'forced Refresh runs even while GameLive is in flight');
+  await until(popup, async () => (await chrome.tabs.query({ url: 'https://www.twitch.tv/drops/campaigns*' })).length === 0);
+  await sw.evaluate(() => { self.__releaseGameLive?.(); self.__gameLiveGate = null; self.__releaseGameLive = null; });
   dashboardMode = 'integrity';
   await fakeLogin();
   await popup.click('#unearned-load');

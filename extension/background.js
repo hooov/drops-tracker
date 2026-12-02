@@ -264,13 +264,18 @@ async function recordMinute(prev, obs, next, now) {
   await chrome.storage.local.set({ minuteLog: addMinute(minuteLog, entry) });
 }
 
-// Badge campaigns seen on open channels, for "Badges not earned yet". Written only when something
-// changed. Bound: MAX_SEEN_BADGES, each dropped when its campaign ends (mergeSeenBadges).
-async function rememberBadges(obs, now) {
-  const { seenBadges } = await chrome.storage.local.get('seenBadges');
-  const next = mergeSeenBadges(seenBadges, obs.seenBadges, now);
-  const same = Array.isArray(seenBadges) && next.length === seenBadges.length && next.every((c, i) => c === seenBadges[i]);
-  if (!same && (next.length || seenBadges !== undefined)) await chrome.storage.local.set({ seenBadges: next });
+// Badge campaigns seen on open channels or resolved signed out, for "Badges not earned yet".
+// Written only when something changed, queued so a poll and a background resolution cannot drop
+// each other's updates. Bound: MAX_SEEN_BADGES, each dropped when its campaign ends (mergeSeenBadges).
+let badgeWrites = Promise.resolve();
+function rememberBadges(obs, now) {
+  badgeWrites = badgeWrites.then(async () => {
+    const { seenBadges } = await chrome.storage.local.get('seenBadges');
+    const next = mergeSeenBadges(seenBadges, obs.seenBadges, now);
+    const same = Array.isArray(seenBadges) && next.length === seenBadges.length && next.every((c, i) => c === seenBadges[i]);
+    if (!same && (next.length || seenBadges !== undefined)) await chrome.storage.local.set({ seenBadges: next });
+  }).catch(() => {});
+  return badgeWrites;
 }
 
 async function paintBadge(state, prefs) {
@@ -318,46 +323,51 @@ async function autoReloadHung(state, now) {
 // it opens a tab. That page has no video, so it takes no stream slot (measured).
 let captured = null;
 let directoryFlight = null;
-// Rate-limits silent signed-out resolution when the cached directory is already fresh.
+// Rate-limits and deduplicates signed-out resolution of Twitch Gaming game campaigns without
+// blocking directory saves, background tab close, or a manual Refresh.
 let lastResolveAt = 0;
+let resolveFlight = null;
 const RESOLVE_GAP_MS = 5 * 60000;
 
-async function resolveMissingGlobalBadges(directory, now) {
-  if (!directory?.campaigns?.length || directory.error) return;
-  if (lastResolveAt && now >= lastResolveAt && now - lastResolveAt < RESOLVE_GAP_MS) return;
-  const { seenBadges, seenSubBadges, hashes } = await chrome.storage.local.get(['seenBadges', 'seenSubBadges', 'hashes']);
-  const missing = unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBadges, now);
-  if (!missing.campaigns.length) return;
-  lastResolveAt = now;
-  const resolved = await resolveGlobalBadgeGames(missing, fetch, hashes ?? {}, now).catch(() => null);
-  if (resolved?.seenBadges?.length) await rememberBadges({ seenBadges: resolved.seenBadges }, now).catch(() => {});
-  if (resolved?.seenSubBadges?.length) await rememberSubs(resolved.seenSubBadges, null, false).catch(() => {});
+function resolveGlobalBadgesLater(directory, now, { onlyMissing = false } = {}) {
+  if (!directory?.campaigns?.length || directory.error) return null;
+  if (onlyMissing) {
+    if (resolveFlight) return resolveFlight;
+    if (lastResolveAt && now >= lastResolveAt && now - lastResolveAt < RESOLVE_GAP_MS) return null;
+  }
+  const run = async () => {
+    const { seenBadges, seenSubBadges, hashes } = await chrome.storage.local.get(['seenBadges', 'seenSubBadges', 'hashes']);
+    const slice = unresolvedGlobalBadgeCampaigns(directory, onlyMissing ? seenBadges : [], onlyMissing ? seenSubBadges : [], now);
+    if (!slice.campaigns.length) return;
+    lastResolveAt = now;
+    const resolved = await resolveGlobalBadgeGames(slice, fetch, hashes ?? {}, now).catch(() => null);
+    if (resolved?.seenBadges?.length) await rememberBadges({ seenBadges: resolved.seenBadges }, now).catch(() => {});
+    if (resolved?.seenSubBadges?.length) await rememberSubs(resolved.seenSubBadges, null, false).catch(() => {});
+  };
+  const p = (resolveFlight ? resolveFlight.then(run, run) : run()).catch(() => {}).finally(() => {
+    if (resolveFlight === p) resolveFlight = null;
+  });
+  resolveFlight = p;
+  return p;
 }
 
 async function acceptCapture(item) {
   const now = Date.now();
-  const { directory: prev, hashes } = await chrome.storage.local.get(['directory', 'hashes']);
+  const { directory: prev } = await chrome.storage.local.get('directory');
   let next;
-  let resolved = null;
   try {
     next = { ...parseDirectory(item, now), at: now, triedAt: now, error: null };
-    lastResolveAt = now;
-    // Signed out (no token): global badge name-match fallback + live-channel resolution for Twitch
-    // Gaming game campaigns so watch vs sub method, names, reward IDs and badge art fill in without
-    // opening a channel tab. Neither failure can break saving the directory.
-    const [globals, found] = await Promise.all([
-      next.campaigns.some((c) => c.subDrops) ? fetchGlobalBadges() : null,
-      resolveGlobalBadgeGames(next, fetch, hashes ?? {}, now).catch(() => null),
-    ]);
-    if (globals) next = matchGlobalBadges(next, globals);
-    resolved = found;
+    // The global sub badges' own names and art, guessed by name; signed out, so no token goes with it.
+    if (next.campaigns.some((c) => c.subDrops)) next = matchGlobalBadges(next, await fetchGlobalBadges());
   } catch (e) {
     next = failedDirectory(prev, { kind: e instanceof TwitchError ? e.kind : 'bad_response' }, now);
   }
   await chrome.storage.local.set({ directory: next });
-  if (resolved?.seenBadges?.length) await rememberBadges({ seenBadges: resolved.seenBadges }, now).catch(() => {});
-  if (resolved?.seenSubBadges?.length) await rememberSubs(resolved.seenSubBadges, null, false).catch(() => {});
   captured?.(next);
+  // Signed out (no token): live-channel resolution for Twitch Gaming game campaigns runs after
+  // saving the directory so slow GQL lookups never hold the background tab open or trip
+  // LOAD_TIMEOUT_MS. panel.js redraws when seenBadges / seenSubBadges land in storage.
+  if (!next.error) resolveGlobalBadgesLater(next, now);
   return next;
 }
 
@@ -375,7 +385,7 @@ async function refreshDirectory(force) {
   const { directory: prev } = await chrome.storage.local.get('directory');
   const now = Date.now();
   if (!force && isFresh(prev, now)) {
-    await resolveMissingGlobalBadges(prev, now).catch(() => {});
+    resolveGlobalBadgesLater(prev, now, { onlyMissing: true });
     return prev;
   }
   const fail = async (kind) => {
