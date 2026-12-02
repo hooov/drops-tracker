@@ -640,7 +640,15 @@ function seenBadge(x, gameId, now) {
       id: g.id,
       minutes: positive(crit.requirements?.minutesWatched, YEAR_MINUTES),
       ...seenRepeats(crit),
-      rewards: kept.map((r) => ({ id: r.id, name: (typeof r.name === 'string' ? r.name : '').slice(0, MAX_NAME), badge: r.distributionType === 'BADGE' })),
+      rewards: kept.map((r) => {
+        const art = httpsOr(r.thumbnailURL);
+        return {
+          id: r.id,
+          name: (typeof r.name === 'string' ? r.name : '').slice(0, MAX_NAME),
+          badge: r.distributionType === 'BADGE',
+          ...(art ? { art } : {}),
+        };
+      }),
     });
     if (Array.isArray(crit.channels) && crit.channels.length) someChannels = true;
     for (const k of Array.isArray(crit.categories) ? crit.categories : []) {
@@ -965,21 +973,151 @@ export function parseGlobalBadges(item) {
     .filter((b) => b.art);
 }
 
-/** The global badges, asked signed out. null on any failure: the cards then keep the box art. */
-export async function fetchGlobalBadges(fetchImpl = fetch) {
+/** Signed-out GQL POST (Client-ID only, no token) with body timeout. null on any failure. */
+async function postSignedOut(payload, fetchImpl = fetch) {
   let bodyTimer;
   try {
-    const res = await send({ 'Client-ID': CLIENT_ID, 'Content-Type': 'text/plain' }, JSON.stringify({ query: GLOBAL_BADGES_QUERY }), fetchImpl);
+    const res = await send({ 'Client-ID': CLIENT_ID, 'Content-Type': 'text/plain' }, JSON.stringify(payload), fetchImpl);
     if (!res.ok) return null;
     // send's abort timer ends at the headers: a stalled body gets its own limit, as in run(), or the
     // sitewide list waiting on this is never saved.
     const stalled = new Promise((resolve) => { bodyTimer = setTimeout(() => resolve(null), TIMEOUT_MS); });
-    return parseGlobalBadges(await Promise.race([res.json(), stalled]));
+    return await Promise.race([res.json(), stalled]);
   } catch {
     return null;
   } finally {
     clearTimeout(bodyTimer);
   }
+}
+
+/** The global badges, asked signed out. null on any failure: the cards then keep the box art. */
+export async function fetchGlobalBadges(fetchImpl = fetch) {
+  return parseGlobalBadges(await postSignedOut({ query: GLOBAL_BADGES_QUERY }, fetchImpl));
+}
+
+// Live channels in a game category, signed out with no integrity check (measured 2026-12-01).
+// Used on directory Load to ask ChannelDropsCampaigns for global game badge campaigns so watch vs
+// sub method, exact badge names, reward IDs and badge art resolve without opening a stream tab.
+// sort: RECENT returns streams even when VIEWER_COUNT returned 0 on Fallout 76 (2026-12-01).
+const GLOBAL_BADGE_OWNER = 'Twitch Gaming';
+export const MAX_RESOLVE_GAMES = 20;
+const MAX_RESOLVE_CHANNELS_PER_GAME = 2;
+const GAME_LIVE_QUERY = `query GameLive($name: String!, $opts: GameStreamOptions) {
+  game(name: $name) {
+    id
+    streams(first: 10, options: $opts) {
+      edges {
+        node {
+          broadcaster {
+            id
+            roles { isPartner isAffiliate }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+/**
+ * Picks up to MAX_RESOLVE_CHANNELS_PER_GAME live channel IDs from a GameLive answer, preferring
+ * Partners/Affiliates (which carry sub badge drops as well as watch badges; non-monetized channels
+ * omit sub drops, measured 2026-12-01). Never throws.
+ */
+export function parseGameChannels(item) {
+  const g = item?.data?.game;
+  if (!g || typeof g.id !== 'string' || !g.id || errorsOf(item).length) return null;
+  const nodes = (Array.isArray(g.streams?.edges) ? g.streams.edges : [])
+    .map((e) => e?.node?.broadcaster)
+    .filter((b) => typeof b?.id === 'string' && b.id);
+  const seen = new Set();
+  const monetized = [];
+  const other = [];
+  for (const b of nodes) {
+    if (seen.has(b.id)) continue;
+    seen.add(b.id);
+    if (b.roles?.isPartner || b.roles?.isAffiliate) monetized.push(b.id);
+    else other.push(b.id);
+  }
+  const channelIds = [...monetized, ...other].slice(0, MAX_RESOLVE_CHANNELS_PER_GAME);
+  return channelIds.length ? { gameId: g.id, channelIds } : null;
+}
+
+/**
+ * Resolves live Twitch Gaming drop campaigns in `directory` by querying live channel IDs per game
+ * and calling ChannelDropsCampaigns signed out (no auth token, no tab opened, no watch slot).
+ * Only campaigns present in `directory` are kept. Never throws: any failure returns what succeeded.
+ */
+export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hashes = {}, now = Date.now()) {
+  const empty = { seenBadges: [], seenSubBadges: [] };
+  const list = Array.isArray(directory?.campaigns) ? directory.campaigns : [];
+  const targets = list.filter((c) => (
+    c?.kind === 'drop'
+    && c.owner === GLOBAL_BADGE_OWNER
+    && typeof c.id === 'string' && c.id
+    && typeof c.game === 'string' && c.game
+    && (c.minutes > 0 || (Array.isArray(c.subDrops) && c.subDrops.length > 0))
+    && (c.endAt == null || now < c.endAt)
+  ));
+  if (!targets.length) return empty;
+  const wantedIds = new Set(targets.map((c) => c.id));
+  const games = [...new Set(targets.map((c) => c.game))].slice(0, MAX_RESOLVE_GAMES);
+
+  const liveAnswers = await postSignedOut(
+    games.map((name) => ({ query: GAME_LIVE_QUERY, variables: { name, opts: { sort: 'RECENT' } } })),
+    fetchImpl,
+  );
+  if (!Array.isArray(liveAnswers) || liveAnswers.length !== games.length) return empty;
+
+  const checks = [];
+  for (const ans of liveAnswers) {
+    const found = parseGameChannels(ans);
+    if (!found) continue;
+    for (const channelId of found.channelIds) checks.push({ gameId: found.gameId, channelId });
+  }
+  if (!checks.length) return empty;
+
+  const hashList = candidates('ChannelDropsCampaigns', hashes);
+  let dropAnswers = null;
+  for (const hash of hashList) {
+    const res = await postSignedOut(
+      checks.map(({ channelId }) => operation('ChannelDropsCampaigns', { channelID: channelId }, hash)),
+      fetchImpl,
+    );
+    if (!Array.isArray(res) || res.length !== checks.length) break;
+    if (res.some(isStale)) continue;
+    dropAnswers = res;
+    break;
+  }
+  if (!dropAnswers) return empty;
+
+  // Prefer the richest entry per campaign (e.g. a monetized channel with more=true over a
+  // non-monetized channel that omitted a sub group).
+  const byWatch = new Map();
+  const bySub = new Map();
+  for (let i = 0; i < checks.length; i++) {
+    const { gameId } = checks[i];
+    const ans = dropAnswers[i];
+    if (!ans || needsIntegrity(ans)) continue;
+    try {
+      for (const b of parseSeenBadges(ans, gameId, now)) {
+        if (!wantedIds.has(b.id)) continue;
+        const prev = byWatch.get(b.id);
+        if (!prev || b.groups.length > prev.groups.length || (b.more && !prev.more)) byWatch.set(b.id, b);
+      }
+    } catch {
+      // One bad channel answer must not lose the rest.
+    }
+    try {
+      for (const s of parseSubBadges(ans, now)) {
+        if (!wantedIds.has(s.campaignId)) continue;
+        const key = claimKey(s.campaignId, s.id);
+        if (!bySub.has(key)) bySub.set(key, s);
+      }
+    } catch {
+      // The same.
+    }
+  }
+  return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()] };
 }
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');

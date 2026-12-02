@@ -94,7 +94,11 @@ button.link { padding: 0; }
 .unearned-head .link { flex: none; }
 .unearned-head .link[aria-disabled="true"] { opacity: 0.5; cursor: default; text-decoration: none; }
 .sub-list { margin-top: 8px; }
-.sub-card .art img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.sub-card .art img, #unearned-list .art img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#unearned-list .art { margin-left: 2px; }
+.badge-line { display: flex; align-items: center; gap: 6px; }
+.badge-line + .badge-line { margin-top: 3px; }
+.mini-badge { flex: none; width: 18px; height: 18px; object-fit: contain; }
 .sub-card .open { flex: none; align-self: flex-start; }
 /* Time left, as Twitch's Sub Drops card shows it: a pill top right. Coloured by how soon it ends
    (badges.js subBadges `urgency`), in light tints with dark text (hovjsyy, 2026-11-30). */

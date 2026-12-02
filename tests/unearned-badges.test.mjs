@@ -50,9 +50,13 @@ test('some owned: the count, and only the missing names', () => {
   assert.deepEqual(row.missing.map((m) => m.name), EVO.rewardGroups.slice(6).map((g) => g.rewards[0].name));
 });
 
-test('all owned: hidden. A campaign of one badge says "Not earned yet"', () => {
+test('all owned: hidden. A campaign of one badge says "Not earned yet" and uses the badge name and art', () => {
   assert.deepEqual(rows({ state: owning(...evoIds), seen: keep(ofList([EVO])) }), []);
-  assert.deepEqual(brief(rows({ seen: keep(osrsSeen()) })), [['OSRS Hardcore Worlds', 'Not earned yet', ['RuneScape Bones']]]);
+  const one = rows({ seen: keep(osrsSeen()) });
+  assert.deepEqual(brief(one), [['RuneScape Bones', 'Not earned yet', ['RuneScape Bones']]]);
+  assert.equal(one[0].campaign, 'OSRS Hardcore Worlds');
+  assert.equal(one[0].badgeArt, true);
+  assert.match(one[0].art, /twitch-quests-assets\/REWARD\//);
 });
 
 test('a partial owned list never reads as not earned', () => {
@@ -88,10 +92,11 @@ test('GTAVI: missing, unknown and claimed parts together', () => {
   const [row] = rows({ seen });
   assert.equal(row.kind, 'missing');
   assert.equal(row.status, 'Not all earned', 'the chest is not countable');
-  assert.deepEqual(row.missing, [{ name: 'Golden Iguana', unknown: false, watch: 'watch 1h' }, { name: 'GTA DVD Chest', unknown: true, watch: 'watch 1h on 6 days' }]);
+  assert.deepEqual(row.missing.map(({ art, ...m }) => m), [{ name: 'Golden Iguana', unknown: false, watch: 'watch 1h' }, { name: 'GTA DVD Chest', unknown: true, watch: 'watch 1h on 6 days' }]);
+  assert.equal(row.missing[0].art, 'https://static-cdn.jtvnw.net/badges/v1/62c3816a-87d6-4ca0-bce0-fca6bcfa719f/3');
   assert.equal(row.more, true);
   const iguana = rows({ state: owning(IGUANA), seen })[0];
-  assert.deepEqual([iguana.kind, iguana.missing], ['unknown', [{ name: 'GTA DVD Chest', unknown: true }]]);
+  assert.deepEqual([iguana.kind, iguana.missing.map(({ art, ...m }) => m)], ['unknown', [{ name: 'GTA DVD Chest', unknown: true }]]);
   // Both watch groups proven: hidden, although its sub goal is not (default 2).
   const claimed = [{ campaignId: GTA, groupId: DVD, endAt: T0 + 1e9 }];
   assert.deepEqual(rows({ state: owning(IGUANA), seen, claimed }), []);
@@ -158,7 +163,7 @@ test('order: not earned, then not seen yet, then unknown; soonest to end first',
   const directory = dirOf(sitewide(NIGHT));
   const state = owning(IGUANA);
   assert.deepEqual(rows({ state, seen, directory }).map((r) => [r.name, r.kind]), [
-    ['OSRS Hardcore Worlds', 'missing'], ['Pokemon Evolutions', 'missing'], ['Pokémon Night Out Campaign', 'unseen'], ['GTAVI Launch Celebration', 'unknown'],
+    ['RuneScape Bones', 'missing'], ['Pokemon Evolutions', 'missing'], ['Pokémon Night Out Campaign', 'unseen'], ['GTAVI Launch Celebration', 'unknown'],
   ]);
 });
 

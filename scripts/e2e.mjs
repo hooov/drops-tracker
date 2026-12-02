@@ -1124,7 +1124,7 @@ try {
   assert.deepEqual(heads.map((h) => h.filter((t) => !/^Ends /.test(t))), [
     ['Pokemon Evolutions', '0 of 9 owned', 'Each badge: watch 20m on 3 days', 'Next'],
     ['GTAVI Launch Celebration', 'Not all earned', 'Done for today, then 1h on 5 more days'],
-    ['OSRS Hardcore Worlds', 'Not earned yet', 'Watch 59m more, 1 of 60 min done', 'Cannot finish before it ends'],
+    ['RuneScape Bones', 'OSRS Hardcore Worlds', 'Not earned yet', 'Watch 59m more, 1 of 60 min done', 'Cannot finish before it ends'],
   ]);
   assert.equal(await popup.textContent('#unearned-close'), 'Close AlphaTV first: Twitch counts one channel at a time.');
   assert.equal(await popup.evaluate(() => document.activeElement?.closest('.dir-row')?.dataset.id), 'b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0', 'the keyboard stays on its row through a redraw');

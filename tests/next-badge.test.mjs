@@ -157,7 +157,7 @@ test('GTAVI as captured, its window open and done: not Next today', () => {
   assert.equal(r.late, false);
   // And another badge takes the place.
   const two = rows(poll(now, { rewardGroups: rewardInv() }), [...gtaSeen(now), ...osrsSeen(now)], now);
-  assert.deepEqual(two.map((x) => [x.name, x.next]), [['OSRS Hardcore Worlds', true], ['GTAVI Launch Celebration', false]]);
+  assert.deepEqual(two.map((x) => [x.name, x.next]), [['RuneScape Bones', true], ['GTAVI Launch Celebration', false]]);
   // Part-way through today's.
   const part = row(poll(now, { rewardGroups: rewardInv({ currentMinutesWatched: 24 }) }), gtaSeen(now), now);
   assert.deepEqual([part.watch, part.next], ['Watch 1h on 5 more days, 24 of 60 min today', true]);
@@ -289,17 +289,17 @@ test('Next is the least slack: the time left minus the watch time, days as whole
   const now = OSRS_END - 5 * DAY; // GTAVI ends 8 hours after OSRS.
   const all = [...osrsSeen(now), ...gtaSeen(now), ...evoSeen(now)];
   // Unknown progress counts as none done: GTAVI's six days put it first, though OSRS ends sooner.
-  assert.deepEqual(rows(poll(now), all, now).map((r) => [r.name, r.next]), [['GTAVI Launch Celebration', true], ['OSRS Hardcore Worlds', false], ['Pokemon Evolutions', false]]);
+  assert.deepEqual(rows(poll(now), all, now).map((r) => [r.name, r.next]), [['GTAVI Launch Celebration', true], ['RuneScape Bones', false], ['Pokemon Evolutions', false]]);
   // Five of six granted: one window, so about 4 days 8 hours against 4 days 23.
   const five = { grantCount: 5, currentWindow: null, currentMinutesWatched: 0 };
   assert.equal(rows(poll(now, { rewardGroups: rewardInv(five) }), all, now)[0].name, 'GTAVI Launch Celebration');
   // Done for today: OSRS is Next, above it.
   const today = { grantCount: 5, currentMinutesWatched: 60, ...window(now - HOUR) };
-  assert.deepEqual(rows(poll(now, { rewardGroups: rewardInv(today) }), all, now).map((r) => [r.name, r.next]), [['OSRS Hardcore Worlds', true], ['GTAVI Launch Celebration', false], ['Pokemon Evolutions', false]]);
+  assert.deepEqual(rows(poll(now, { rewardGroups: rewardInv(today) }), all, now).map((r) => [r.name, r.next]), [['RuneScape Bones', true], ['GTAVI Launch Celebration', false], ['Pokemon Evolutions', false]]);
   // Too late: after the others that can be finished.
   const end = OSRS_END - 10 * MIN;
   const late = rows(poll(end, { campaigns: [bones(1)] }), [...osrsSeen(end), ...evoSeen(end)], end);
-  assert.deepEqual(late.map((r) => [r.name, r.next, r.late]), [['Pokemon Evolutions', true, false], ['OSRS Hardcore Worlds', false, true]]);
+  assert.deepEqual(late.map((r) => [r.name, r.next, r.late]), [['Pokemon Evolutions', true, false], ['RuneScape Bones', false, true]]);
   for (const list of [rows(poll(now), all, now), late]) assert.equal(list.filter((r) => r.next).length, 1, 'one only');
 });
 
