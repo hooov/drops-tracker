@@ -51,9 +51,9 @@ test('real answer: time is the longest drop, since drops in a campaign tick toge
 test('rows: wording for watch, mixed, sub-only and reward', () => {
   const { rows } = directoryRows(parsed(), [], '', NOW);
   const r = byGame(rows);
-  assert.match(r['Madden NFL 27'].line, /^3 drops, 4h, ends in 6h$/); // 12:00 to 17:59:59.999 rounds to 360m.
+  assert.match(r['Madden NFL 27'].line, /^3 drops, 4h, ends in 6h$/);
   assert.match(r.Krunker.line, /^3 drops, 6h or subs, ends /);
-  assert.match(r['League of Legends'].line, /^Subscribe to earn, ends in 5h$/); // 359m: whole hours, rounded down.
+  assert.match(r['League of Legends'].line, /^Subscribe to earn, ends in 5h$/);
   assert.match(r['Pokémon Night Out Campaign'].line, /^20m, ends /);
   assert.equal(r['Pokémon Night Out Campaign'].sub, 'Sitewide reward');
 });
@@ -163,7 +163,7 @@ test('a truly empty list is allowed and means nothing is running', () => {
 test('unknown status falls back to the dates', () => {
   const body = clone();
   body.data.currentUser.dropCampaigns[0].status = 'SOMETHING_NEW';
-  body.data.currentUser.dropCampaigns[3].status = 'SOMETHING_NEW'; // Its dates have passed.
+  body.data.currentUser.dropCampaigns[3].status = 'SOMETHING_NEW';
   const games = parseDirectory(body, NOW).campaigns.map((c) => c.game);
   assert.ok(games.includes('Madden NFL 27'));
   assert.ok(!games.includes('Tanki Online'));

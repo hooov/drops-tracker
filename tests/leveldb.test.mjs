@@ -5,8 +5,6 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readDb, snappy, crc32c, Unreadable } from '../scripts/leveldb.mjs';
 
-// Written by a real browser (scripts/make-storage-fixture.mjs), so the reader is checked against
-// Chromium's own files.
 const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'extension-storage');
 const files = () => Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f))]));
 const nameOf = (fs, end) => Object.keys(fs).find((f) => f.endsWith(end));
@@ -19,8 +17,8 @@ test('real files: the newest value of every key, from table and log together', (
   const many = json(db, 'many');
   assert.equal(many.length, 400);
   assert.deepEqual(many[399], { m: 1399, c: 'alphatv', d: 1, note: 'row 399 of 400' });
-  assert.equal(json(db, 'long').split(',').length, 9000); // Split over two log blocks.
-  assert.deepEqual([...db.values.keys()].sort(), ['long', 'many', 'state', 'unchanged']); // The removed ones are gone.
+  assert.equal(json(db, 'long').split(',').length, 9000);
+  assert.deepEqual([...db.values.keys()].sort(), ['long', 'many', 'state', 'unchanged']);
 });
 
 test('real files: older values are kept in the order they were written, removals too', () => {
@@ -39,7 +37,7 @@ test('a log cut short while the browser writes loses only its last write, and sa
   fs[log] = fs[log].subarray(0, fs[log].length - 3);
   const db = readDb(fs);
   assert.equal(db.tailDropped, true);
-  assert.equal(db.values.has('gone'), true); // Its removal was the last write.
+  assert.equal(db.values.has('gone'), true);
   assert.deepEqual(json(db, 'state'), { n: 102, pad: '' });
 });
 
@@ -76,8 +74,8 @@ test('a damaged table is unreadable', () => {
     fs[t][n < 0 ? fs[t].length + n : n] ^= 0xff;
     readDb(fs);
   };
-  assert.throws(at(100), Unreadable); // A data block: caught by its checksum.
-  assert.throws(at(-1), Unreadable); // The magic number.
+  assert.throws(at(100), Unreadable);
+  assert.throws(at(-1), Unreadable);
 });
 
 test('a table or log the manifest names but the copy lacks is unreadable', () => {
@@ -104,11 +102,10 @@ test('crc32c matches its published check value', () => {
 
 test('snappy: the format description\'s own forms', () => {
   const bytes = (...b) => Buffer.from(b);
-  assert.equal(snappy(bytes(3, 0x08, 97, 98, 99)).toString(), 'abc'); // A literal.
-  // "Literal 'ab', then a copy of offset 2": overlapping, so it repeats the pattern.
+  assert.equal(snappy(bytes(3, 0x08, 97, 98, 99)).toString(), 'abc');
   assert.equal(snappy(bytes(8, 0x04, 97, 98, 0x16, 2, 0)).toString(), 'abababab');
-  assert.equal(snappy(bytes(6, 0x04, 97, 98, 0x01, 2)).toString(), 'ababab'); // One-byte offset.
-  assert.equal(snappy(bytes(5, 0x00, 97, 0x0f, 1, 0, 0, 0)).toString(), 'aaaaa'); // Four-byte offset.
-  assert.throws(() => snappy(bytes(9, 0x04, 97, 98, 0x16, 2, 0)), Unreadable); // Shorter than it says.
-  assert.throws(() => snappy(bytes(8, 0x04, 97, 98, 0x16, 3, 0)), Unreadable); // Copies from before the start.
+  assert.equal(snappy(bytes(6, 0x04, 97, 98, 0x01, 2)).toString(), 'ababab');
+  assert.equal(snappy(bytes(5, 0x00, 97, 0x0f, 1, 0, 0, 0)).toString(), 'aaaaa');
+  assert.throws(() => snappy(bytes(9, 0x04, 97, 98, 0x16, 2, 0)), Unreadable);
+  assert.throws(() => snappy(bytes(8, 0x04, 97, 98, 0x16, 3, 0)), Unreadable);
 });

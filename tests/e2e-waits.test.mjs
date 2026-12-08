@@ -1,6 +1,4 @@
-// Playwright's waitForFunction with an async predicate passes at once: the Promise it returns
-// counts as truthy (measured 2026-11-19: an always-false one "passed" after 11ms, a sync one timed
-// out). Five e2e waits had been checking nothing. Use until() in scripts/e2e.mjs instead.
+// NOTE: Playwright's waitForFunction with an async predicate passes at once, its Promise counting as truthy; use until() in scripts/e2e.mjs, seen 2026-11-19
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

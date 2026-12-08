@@ -1,7 +1,4 @@
-// Whether the owned reward list was whole, and when (drops-tracker#12). "Not earned" may only be said
-// from a whole list that is recent: an ID missing from a list that was cut short proves nothing. The
-// list's field fails on about half of real calls (docs/twitch-drops-facts.md), and Twitch's newer
-// query pages it.
+// NOTE: "not earned" may only be said from a whole, recent owned list, since an ID missing from a cut-short list proves nothing, hooov/drops-tracker#12
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseInventory, parseRewards } from '../extension/lib/twitch.js';
@@ -29,7 +26,6 @@ test('a list beside an error about it, or about nothing named, is not whole', ()
   const at = (path) => parseInventory(inventory([{ id: 'a' }], [{ message: 'service error', path }])).rewards;
   assert.deepEqual(at(['currentUser', 'inventory', 'gameEventDrops']), { ids: ['a'], complete: false });
   assert.deepEqual(at(['currentUser', 'inventory', 'gameEventDrops', 3, 'id']), { ids: ['a'], complete: false });
-  // An error on another optional field says nothing about this list.
   assert.deepEqual(at(['currentUser', 'inventory', 'earnedDropRewards']), { ids: ['a'], complete: true });
   const pathless = parseInventory(inventory([{ id: 'a' }], [{ message: 'service error' }])).rewards;
   assert.deepEqual(pathless, { ids: ['a'], complete: false });

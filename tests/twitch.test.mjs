@@ -29,7 +29,6 @@ test('normalizeSession handles all three real shapes', () => {
   });
 });
 
-/** Fake Twitch answering each op from captured fixtures. */
 function fakeFetch(handler) {
   const calls = [];
   const impl = async (url, init) => {
@@ -109,7 +108,7 @@ test('failures map to kinds the UI can tell apart from a stall', async () => {
   await rejects(fetchSnapshot('t', [], async () => ({ status: 200, ok: true, json: async () => { throw new SyntaxError('x'); } })), 'bad_response');
 });
 
-// Bodies below are the real ones, captured from gql.twitch.tv on 2026-11-06.
+// NOTE: bodies below are the real ones, captured from gql.twitch.tv, seen 2026-11-06
 const STALE_BODY = { errors: [{ message: 'PersistedQueryNotFound', extensions: { code: 'PERSISTED_QUERY_NOT_FOUND' } }] };
 const inv = (inventory) => ({ data: { currentUser: { inventory } } });
 const goodInventory = { dropCampaignsInProgress: fx.campaigns, gameEventDrops: [fx.rewardSample] };
@@ -139,7 +138,7 @@ test('the newer paged rewards field is read, and is known to be partial', () => 
 
 test('shape changes are errors, never "nothing in progress"', () => {
   const bad = (x) => assert.throws(() => parseInventory(x), (e) => e.kind === 'bad_response', JSON.stringify(x).slice(0, 80));
-  bad(inv({ gameEventDrops: [] })); // Renamed list.
+  bad(inv({ gameEventDrops: [] }));
   bad({ data: null });
   bad({ data: {} });
   bad(inv({ dropCampaignsInProgress: [null] }));

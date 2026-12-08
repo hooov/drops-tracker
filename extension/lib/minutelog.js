@@ -1,9 +1,7 @@
-// A record of each watched minute, to find out what lost minutes have in common. The cause is not
-// known (docs/twitch-drops-facts.md), so this only records and compares. Pure, no chrome.*.
-// Bound: LOG_MAX entries, oldest dropped. Only minutes with a channel that can earn are kept.
-
-export const LOG_MAX = 1440; // A full day of watching.
-export const MIN_TO_COMPARE = 10; // Fewer minutes than this on either side says nothing yet.
+/** A full day of watching; the oldest entries are dropped past this. */
+export const LOG_MAX = 1440;
+/** Fewer minutes than this on either side says nothing yet. */
+export const MIN_TO_COMPARE = 10;
 
 /**
  * The panel's minute strip, from the tracker's state.timeline (not this log): the last `span`
@@ -31,18 +29,16 @@ export function timelineCells(timeline, span = 30) {
 /** What the tracker knew this minute, or null if nothing was being watched. */
 export function logEntry(prev, obs, next, now) {
   const m = Math.floor(now / 60000);
-  if (obs.error) return next.tracking ? { m, x: 1 } : null; // Unknown, so never counted as lost.
+  // NOTE: a failed poll is unknown, so it is never counted as lost. seen 2026-11-07
+  if (obs.error) return next.tracking ? { m, x: 1 } : null;
   const eligible = (next.streams || []).filter((s) => s.channelState === 'eligible');
-  // Reward channels too, though they are never judged: logging Twitch's readings there each minute
-  // is how to learn whether they rise every minute (on 2026-11-18 they looked like they did not).
+  // NOTE: reward channels are logged too though never judged, to learn whether Twitch's readings there rise every minute; they looked like they did not. seen 2026-11-18
   const reward = (next.streams || []).filter((s) => s.channelState === 'reward');
   if (!eligible.length && !reward.length) return null;
-  // The one Twitch credits if known. Otherwise the first that could earn.
   const primary = [...eligible, ...reward].find((s) => s.credited) || eligible[0] || reward[0];
   const raw = (obs.streams || []).find((s) => s.tabId === primary.tabId);
   const player = raw?.player ?? {};
   const tab = raw?.tab ?? {};
-  // How fast the video really advanced. 100 is normal, and a throttled or stuck player reads lower.
   const before = prev?.tabs?.[primary.tabId];
   let speed = null;
   if (before?.lastTime != null && before.login === primary.login && typeof player.currentTime === 'number') {
@@ -50,15 +46,14 @@ export function logEntry(prev, obs, next, now) {
     if (seconds >= 5) speed = Math.max(0, Math.min(200, Math.round(((player.currentTime - before.lastTime) / seconds) * 100)));
   }
   const minute = next.timeline?.[next.timeline.length - 1];
-  // For a reward channel: the raw readings of both sources, side by side, flat or not. From this
-  // poll's answers, not the tracker's choice of session, which stays empty until something rises.
+  // NOTE: reward readings come from this poll's answers, not the tracker's session choice, which stays empty until something rises. seen 2026-11-18
   const isReward = primary.channelState === 'reward';
   const group = isReward ? (next.rewardInv?.groups || []).find((g) => primary.campaignIds?.includes(g.campaignId)) : null;
   const sessionHere = isReward ? (obs.sessions || []).find((x) => x.login === primary.login)?.minutes : null;
   return {
     m,
     ...(isReward ? { rw: 1, rm: typeof group?.minutes === 'number' ? group.minutes : null, sm: typeof sessionHere === 'number' ? sessionHere : null } : {}),
-    d: minute?.m === m ? minute.d ?? 0 : 0, // Minutes Twitch credited during this minute.
+    d: minute?.m === m ? minute.d ?? 0 : 0,
     e: eligible.length,
     p: next.streams.filter((s) => s.playerState === 'playing').length,
     c: primary.login,
@@ -81,7 +76,8 @@ export function addMinute(log, entry) {
   if (!entry) return list;
   const last = list[list.length - 1];
   if (last?.m === entry.m) {
-    if (entry.x) return list; // A failed poll must not wipe what is known about this minute.
+    // NOTE: a failed poll must not wipe what is known about this minute. seen 2026-11-07
+    if (entry.x) return list;
     return [...list.slice(0, -1), { ...entry, s: entry.s ?? last.s ?? null }];
   }
   return [...list, entry].slice(-LOG_MAX);
@@ -99,7 +95,6 @@ const FACTORS = [
 
 function tally(entries) {
   const watched = entries.length;
-  // A late batch counts in full, but a group cannot have credited more than it watched.
   const counted = Math.min(watched, entries.reduce((sum, e) => sum + (e.d || 0), 0));
   return { watched, counted, pct: watched ? Math.round((counted / watched) * 100) : null };
 }
@@ -112,7 +107,7 @@ function tally(entries) {
  * asleep player stays in, since those are what this is trying to find.
  */
 export function compareMinutes(log) {
-  // Reward minutes are left out: whether Twitch's numbers there move every minute is not known.
+  // NOTE: reward minutes are left out; whether Twitch's numbers there move every minute is not known. seen 2026-11-18
   const logged = (Array.isArray(log) ? log : []).filter((e) => e && !e.x && e.e > 0 && !e.rw);
   const minutes = logged.filter((e) => e.st !== 'paused');
   const rows = FACTORS.map((f) => {

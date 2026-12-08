@@ -1,7 +1,4 @@
-// page-hook.js, the real file, run in a sandbox with a fake fetch. Since 2026-11-22 it runs on
-// every twitch.tv page, including the channel page that reports watched minutes, where a failed
-// report loses the minute. So it must leave every other request alone: no copy of the answer
-// unless the request names an operation it reads, and the page always gets the real response.
+// WARNING: the hook runs on every twitch.tv page, including the one that reports watched minutes, so it must pass every request it does not read through untouched, seen 2026-11-22
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -21,7 +18,6 @@ function sandbox(answer) {
   };
   const win = {
     fetch: realFetch,
-    // Plain copies: objects made in the sandbox fail strict comparison with this realm's.
     postMessage: (msg, origin) => posted.push(JSON.parse(JSON.stringify({ msg, origin }))),
     location: { origin: 'https://www.twitch.tv' },
   };
@@ -34,7 +30,6 @@ function sandbox(answer) {
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
 test('a request for any other operation: the answer is not copied, the page gets it whole', async () => {
-  // sendSpadeEvents reports watched minutes; a claim from the channel panel goes the same way.
   for (const op of ['sendSpadeEvents', 'DropsPage_ClaimDropRewards']) {
     const { win, posted, calls } = sandbox([{ data: { ok: op } }]);
     const res = await win.fetch(GQL, { method: 'POST', body: JSON.stringify([{ operationName: op, variables: {} }]) });

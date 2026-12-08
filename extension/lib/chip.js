@@ -1,9 +1,9 @@
-// What the chat-row chip says, from tracker state. Pure, so it can be tested without a page.
 import { verdictTone } from './states.js';
 
-export const STALE_MS = 3 * 60000; // Polls run every minute; older than this means the tracker itself stopped.
+/** Age of the last poll past which the tracker itself is taken to have stopped (polls run every minute). */
+export const STALE_MS = 3 * 60000;
 
-// First path segments on twitch.tv that are not channels.
+/** First path segments on twitch.tv that are not channels. */
 export const RESERVED = new Set([
   '', 'directory', 'drops', 'settings', 'subscriptions', 'wallet', 'inventory', 'friends', 'following',
   'videos', 'search', 'downloads', 'jobs', 'turbo', 'prime', 'store', 'p', 'u', 'moderator', 'popout',
@@ -40,51 +40,32 @@ export function channelDrops(state, login, { pending = false } = {}) {
   const active = state?.active ?? [];
   const streams = state?.streams;
   const everything = { drops: active, from: null };
-  // Saved by an older version, until its next poll.
   if (!Array.isArray(streams) || streams.some((s) => !Array.isArray(s.campaignIds))) return everything;
   const on = (list) => active.filter((d) => list.some((s) => s.campaignIds.includes(d.campaignId)));
   const here = login ? streams.find((s) => s.login === login) : null;
-  // A failed lookup says nothing about what this channel can earn, so it must not hide progress.
+  // NOTE: a failed lookup says nothing about what this channel can earn, so it must not hide progress, seen 2026-11-07
   if (here?.channelState === 'unknown') return everything;
-  // A drop Twitch reports no minutes for yet (minutes: null), on the channel being looked at only,
-  // as Twitch's own panel lists it. Opt-in: the chip's percentage needs a drop with minutes.
   const unseen = pending && here ? (state.pending || []).filter((d) => here.campaignIds.includes(d.campaignId)) : [];
-  // Done for today, with a timer to the next day (tracker.js restingDrops). Same opt-in: it is not
-  // progress, so the chip's percentage never comes from it.
   const restOn = (list) => (pending ? (state.resting || []).filter((d) => list.some((s) => s.campaignIds.includes(d.campaignId))) : []);
   const resting = here ? restOn([here]) : [];
   if (here && (on([here]).length || unseen.length)) return { drops: [...on([here]), ...unseen, ...resting], from: null };
-  // Watching one channel while another tab earns is a common setup, and hiding that would hide
-  // the progress the verdict is talking about.
   const earners = streams.filter((s) => s.channelState === 'eligible');
-  // A reward channel is never "eligible", but one Twitch credits is earning too: without it a
-  // second tab showed a bare full ring while the reward channel's badge rose (2026-11-19).
+  // NOTE: a reward channel is never "eligible" but one Twitch credits is earning; without it a second tab showed a bare full ring, seen 2026-11-19
   const credited = streams.filter((s) => s.credited && (s.channelState === 'eligible' || s.channelState === 'reward'));
   const elsewhere = credited.length ? credited : earners;
   const drops = on(elsewhere);
   if (drops.length) return { drops, from: elsewhere.length === 1 && elsewhere[0].login !== login ? elsewhere[0].displayName : null };
-  // A channel whose only drop is done for today: shown only when no other tab's progress is, since
-  // under "Watch Drops on <other tab>" it would read as that tab's, and hiding the progress the
-  // verdict talks about is worse (review, 2026-11-22).
-  // A campaign Twitch has not started on this channel: its drops with no minutes (tracker.js
-  // upcoming), the same opt-in, and like a resting drop only when no other tab's progress is shown,
-  // which the headline may be about (audit, 2026-11-22: an empty list read as broken).
+  // NOTE: resting and not-yet drops show only when no other tab's progress does, or they would read as that tab's; an empty list read as broken, seen 2026-11-22
   const notYet = pending && here ? (state.upcoming || []).filter((d) => here.campaignIds.includes(d.campaignId)) : [];
   if (resting.length || notYet.length) return { drops: [...resting, ...notYet], from: null };
-  // Credited on a tab here that has nothing left to list, such as a channel badge already earned
-  // that Twitch kept counting (seen 2026-11-09). Listing every drop in progress would suggest
-  // those are what is rising; the verdict says what is.
+  // NOTE: credited on a tab with nothing left to list (an earned channel badge Twitch kept counting); listing every drop in progress would suggest those are rising, seen 2026-11-09
   const sessionLogin = state.session?.login;
   const sessionTab = sessionLogin ? streams.find((s) => s.login === sessionLogin) : null;
   if (sessionTab) {
-    // Its daily drop done for today is still worth showing, with its timer, off a channel only
-    // (the toolbar popup): on another channel it would read as that channel's.
     const rest = here ? [] : restOn([sessionTab]);
     return { drops: rest, from: rest.length && sessionTab.login !== login ? sessionTab.displayName || sessionTab.login : null };
   }
-  // Minutes rising with no tab here that can earn: a stream outside this browser. Listed only when
-  // not looking at a channel; on a channel that cannot earn, other games' drops read as this
-  // channel's (Tyler, 2026-11-09: Marvel Rivals and World of Tanks listed on a WoW channel).
+  // NOTE: a stream outside this browser is listed only off a channel; on one that cannot earn, other games' drops read as its own, seen 2026-11-09
   return state.verdict?.code === 'earning' && !here ? everything : { drops: [], from: null };
 }
 
@@ -114,8 +95,6 @@ export function leftCards(state, login = null) {
  * every 60 seconds (tracker.js STALL_MS).
  */
 export function waitingText(state, login = null) {
-  // Only drops the open tabs can still earn (this channel's, on one that can): another game's drop
-  // in progress, or a minute gained elsewhere before, says nothing about this one's first.
   const earners = (state?.streams || []).filter((s) => s.channelState === 'eligible');
   const here = earners.filter((s) => s.login === login);
   const ids = new Set((here.length ? here : earners).flatMap((s) => s.campaignIds || []));
@@ -130,23 +109,19 @@ export function waitingText(state, login = null) {
  * something wrong (Tyler, 2026-11-09). The word "Claim" stays for campaigns still running.
  */
 export function chipView(state, now, login = null, prefs = {}) {
-  // Claim reminders switched off (Settings): no count, no "Claim", no claim line in the title.
   const seen = prefs.claimReminders === false && state ? { ...state, unclaimed: [] } : state;
   const view = chipViewOf(seen, now, login);
-  // Every earned drop still claimable, so it matches the panel's "Ready to claim" count.
   const claims = (seen?.unclaimed || []).length;
   return { ...view, claims };
 }
 
 function chipViewOf(state, now, login) {
   if (!state) return { tone: 'idle', text: 'Drops', pct: null, title: 'Drops Tracker is starting' };
-  // While Twitch credits a drop that is not listed (a reward read as a running total, a badge
-  // already earned), another listed drop's progress would read as what is rising.
+  // NOTE: while Twitch credits an unlisted drop, another listed drop's progress would read as what is rising, seen 2026-11-19
   const cc = state.creditedCampaign;
   const elsewhere = state.verdict?.code === 'earning' && cc && !(state.active || []).some((d) => d.campaignId === cc);
   const top = elsewhere ? undefined : channelDrops(state, login).drops[0];
   const pct = top ? top.pct : null;
-  // The tracker cannot see: a grey dashed ring, with "?" inside it when chat is too narrow for the label.
   const unknown = (title) => ({ tone: 'unknown', text: 'Drops ?', mark: '?', pct: null, title });
   if (state.lastPollAt && now - state.lastPollAt > STALE_MS) {
     const min = Math.round((now - state.lastPollAt) / 60000);
@@ -155,7 +130,6 @@ function chipViewOf(state, now, login) {
   const v = state.verdict;
   const tone = verdictTone(v);
   const label = pct != null ? `${pct}%` : null;
-  // Clamped as the panel's bar is: a session can read past the requirement (362/360).
   const progress = top ? `${top.name}: ${Math.min(top.minutes, top.required)}/${top.required} min.` : '';
   const waiting = (state.unclaimed || []).filter((u) => u.campaignActive);
   const claim = waiting[0];
@@ -171,7 +145,6 @@ function chipViewOf(state, now, login) {
     default:
       break;
   }
-  // Connect-first rewards read "Connect" on Twitch's inventory, so they are not "ready to claim".
   const connect = waiting.filter((u) => u.needsConnect).length;
   const connectOnly = waiting.length > 0 && connect === waiting.length;
   let claimNote = '';
@@ -181,48 +154,36 @@ function chipViewOf(state, now, login) {
       : connectOnly ? `${waiting.length} drops are earned and need your game account connected to claim. `
         : `${waiting.length} earned drops to claim or connect. `;
   }
-  // Tracking having stopped outranks a reward waiting, which can wait.
   if (v.lost) return { tone, text: 'Stopped', pct, title: `${claimNote}${progress} ${v.message}`.trim() };
   if (v.limited) {
     if (tone === 'unknown') return { ...unknown(`${claimNote}${progress} ${v.message}`.trim()), pct };
-    // "Not yet" would say it is still to come, and it may be finished.
     return { tone, text: v.unproven ? label || 'Drops' : 'Not yet', pct, title: `${claimNote}${progress} ${v.message}`.trim() };
   }
-  // Nothing left to earn here, only a reward: a full purple ring, not a warning.
   if (claim && !top) return { tone: 'info', text: connectOnly ? 'Connect' : 'Claim', pct: 100, title: claimNote.trim() };
   const view = runningView(v, tone, state.rate, label, pct, progress, login && login === state.session?.login, waitingText(state, login));
-  // A claim can wait a long time, so it must not hide the progress of the next drop or change what
-  // the ring's colour says about earning. The count says it instead.
   return claim ? { ...view, title: `${claimNote}${view.title}` } : view;
 }
 
-// credited: this tab is the channel Twitch is crediting.
 function runningView(v, tone, rate, label, pct, progress, credited, waitLine) {
   if (v.code === 'earning') {
     const where = v.channel ? ` on ${v.channel}` : '';
     if (v.wasted) {
       const title = `${progress} ${v.wasted.message}`.trim();
-      // "Done" only with nothing else in progress on this tab: a badge still rising here keeps its
-      // own percentage on a quiet minute (2026-11-19, 71 of 180 while today's GTAVI drop was done).
+      // NOTE: "Done" only with nothing else in progress on this tab; a badge still rising keeps its percentage on a quiet minute, seen 2026-11-19
       if (v.wasted.reason === 'earned' && !v.wasted.actionable) return { tone, text: label || 'Done', pct: pct ?? 100, title };
-      // The action is on the credited tab; the tab that can earn keeps its own progress.
       if (v.wasted.reason === 'earned' && credited) return { tone, text: 'Close tab', pct, title };
       return { tone, text: label || 'Drops', pct, title };
     }
     if (v.slow) {
-      // The count "slowly" was judged on: this channel's minutes only (tracker.js ownRate).
       const r = v.rate || rate;
       return { tone, text: label || 'Drops', pct, title: `${progress} Earning slowly${where}: ${r.counted} of the last ${r.watched} watched minutes counted.`.trim() };
     }
     return { tone, text: label || 'Drops', pct, title: `${progress} Earning${where}.`.trim() };
   }
-  // Before the first poll lands. It used to fall through to "Not earning right now" in grey.
   if (v.code === 'starting') return { tone, text: label || 'Drops', pct, title: 'Checking your Drops progress.' };
   if (v.code === 'waiting') {
     return { tone, text: label || 'Drops', pct, title: `${progress} ${waitLine}`.trim() };
   }
-  // A reward channel is not known to be idle: Twitch's numbers there are shown, not judged.
-  // Likely earned, or finished: the evidence, not "Not earning right now".
   if (v.reward || v.dropLeft || v.rewardDone) return { tone, text: label || 'Drops', pct, title: `${progress} ${v.message}`.trim() };
   return { tone, text: label || 'Drops', pct, title: `${progress} Not earning right now.`.trim() };
 }

@@ -1,20 +1,14 @@
-// Status chip in Twitch's chat button row. Clicking it opens the details panel in place.
-// Twitch rebuilds this row on channel changes, so a once-a-second check re-attaches the chip.
-// A timer rather than a MutationObserver because chat mutates the page constantly.
 (async () => {
   if (!chrome.runtime?.id) return;
-  window.__dropsTrackerStop?.(); // Re-injected on install or update: replace the old instance.
+  window.__dropsTrackerStop?.();
 
   const { chipView, shouldCompact, channelFromPath, checkNeeded } = await import(chrome.runtime.getURL('lib/chip.js'));
   const { normalize } = await import(chrome.runtime.getURL('lib/settings.js'));
-  // The panel must not be able to take the chip down with it. Brave reads an unpacked extension's
-  // files from disk at once but its manifest only on Reload, so a tab opened in between gets new
-  // code whose new modules are still blocked (seen 2026-11-06). The chip is the warning: it stays.
+  // NOTE: Brave reads an unpacked extension's files at once but its manifest only on Reload, so new modules can be blocked; the chip must survive a failed panel import, seen 2026-11-06
   const panelModule = import(chrome.runtime.getURL('lib/panel.js')).catch(() => null);
   const CHIP_ID = 'drops-tracker-chip';
   const PANEL_ID = 'drops-tracker-panel';
-  // Twitch's test hooks first, then its class names. If both go, the chip goes too, and the
-  // badge, notification and pill carry on without it.
+  // NOTE: Twitch's test hooks first, then its class names; if both go the chip goes, seen 2026-11-07
   const ROW = '[data-test-selector="chat-input-buttons-container"], .chat-input__buttons-container';
   const POINTS = '[data-test-selector="community-points-summary"], .community-points-summary';
   const STALE_POLL_MS = 70000;
@@ -33,7 +27,6 @@
   chip.id = CHIP_ID;
   chip.style.cssText = 'display:inline-flex;flex:none;align-items:center;';
   const shadow = chip.attachShadow({ mode: 'open' });
-  // Same size, shape and hover as Twitch's icon buttons in this row.
   shadow.innerHTML = `<style>
     :host{--tone:var(--color-opac-gl-2,rgba(173,173,184,.35))}
     :host([data-tone="ok"]){--tone:var(--color-fill-success,#00f593)}
@@ -87,12 +80,10 @@
   function paint() {
     const view = chipView(state, Date.now(), channelFromPath(location.pathname), prefs);
     chip.dataset.tone = view.tone;
-    // No percentage to show: a full ring, so the colour still reads.
     const fraction = view.pct == null ? 1 : view.pct / 100;
-    // Cannot see: a dashed ring, 12 dashes, with butt caps so round caps cannot close the gaps.
+    // NOTE: unknown draws 12 dashes with butt caps, since round caps would close the gaps, seen 2026-11-20
     const dash = (RING_LENGTH / 24).toFixed(2);
     arc.setAttribute('stroke-dasharray', view.tone === 'unknown' ? `${dash} ${dash}` : `${(fraction * RING_LENGTH).toFixed(2)} ${RING_LENGTH.toFixed(2)}`);
-    // No percentage: the view's mark ("?") inside the ring, for a narrow chat where the label hides.
     number.textContent = view.pct == null ? view.mark || '' : String(view.pct);
     number.classList.toggle('wide', view.pct === 100);
     label.textContent = view.text;
@@ -121,9 +112,7 @@
     const bottom = Math.max(8, innerHeight - r.top + 8);
     panelHost.style.left = `${Math.max(8, Math.min(r.left, innerWidth - PANEL_WIDTH - 10))}px`;
     panelHost.style.bottom = `${bottom}px`;
-    // Grows to fit its content. Only a window shorter than the panel ever needs to scroll.
     panelHost.style.maxHeight = `${innerHeight - bottom - 8}px`;
-    // Custom properties reach into the shadow root: the All Drops list sizes itself from this.
     panelHost.style.setProperty('--dt-avail', `${innerHeight - bottom - 8}px`);
   }
 
@@ -132,7 +121,6 @@
     panelHost.id = PANEL_ID;
     panelHost.setAttribute('role', 'dialog');
     panelHost.setAttribute('aria-label', 'Drops Tracker');
-    // Hidden until the stylesheet arrives, so it never flashes unstyled.
     panelHost.style.cssText = 'position:fixed;z-index:2147483646;visibility:hidden;overflow:hidden auto;scrollbar-width:none;'
       + 'border:1px solid var(--color-border-base,rgba(83,83,95,.48));border-radius:4px;'
       + 'box-shadow:var(--shadow-elevation-2,0 4px 8px rgba(0,0,0,.6),0 0 4px rgba(0,0,0,.4));';
@@ -148,7 +136,6 @@
       panel = createPanel(root, {
         reloadTab: (tabId) => chrome.runtime.sendMessage({ type: 'reloadTab', tabId }),
         onClose: () => closePanel(false),
-        // Read every render: Twitch changes channel without loading a new page.
         channelLogin: () => channelFromPath(location.pathname),
       });
       panel.render(state);
@@ -163,8 +150,7 @@
     (document.fullscreenElement || document.body).append(panelHost);
     placePanel();
     button.setAttribute('aria-expanded', 'true');
-    // The panel is appended at the end of the page, so without this a keyboard user would tab
-    // through all of Twitch to reach it. Escape returns focus to the chip.
+    // NOTE: the panel is appended at the end of the page, so focus it or keyboard users tab through all of Twitch, seen 2026-11-09
     root.querySelector('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
     chrome.runtime.sendMessage({ type: 'poll' }).catch(() => {});
   }
@@ -189,10 +175,7 @@
       closePanel(false);
       return;
     }
-    // Beside the points when they exist. Channels without points have no left group, so
-    // the chip becomes its own left group and pushes the rest right, as the group would.
-    // Re-checked every tick: the points can mount after the row, which would otherwise
-    // strand the chip at the far left for good.
+    // NOTE: re-checked every tick because the points can mount after the row and would strand the chip at the far left, seen 2026-11-09
     const points = row.querySelector(POINTS);
     const group = points && [...row.children].find((c) => c.contains(points));
     if (group ? chip.parentElement === group : row.contains(chip)) return;
@@ -203,26 +186,21 @@
       chip.style.marginRight = 'auto';
       row.prepend(chip);
     }
-    // Follow the chip rather than close: the points mount about a second after the row (real
-    // popout chat, 2026-11-09), so closing here shut a panel opened in that first second.
+    // NOTE: follow the chip, never close: the points mount about a second after the row (popout chat), seen 2026-11-09
     placePanel();
   }
 
   function fit(view) {
     const row = chip.parentElement?.closest(ROW);
     if (!row || !row.offsetWidth) return;
-    // Left margins only, capped: the group's margin-right:auto computes to all the free space,
-    // which would make the row always look full and pin the chip to the ring alone.
+    // NOTE: left margins only, capped: margin-right:auto computes to all the free space and would pin the chip to the ring alone, seen 2026-11-07
     const used = [...row.children].reduce((sum, c) => (
       sum + c.offsetWidth + Math.min(16, parseFloat(getComputedStyle(c).marginLeft) || 0)
     ), 0);
     chip.dataset.compact = String(shouldCompact(row.offsetWidth, used, chip.offsetWidth, view.text));
   }
 
-  // A channel the last poll did not see, or one it saw behind another tab and now in front, asks
-  // for a check at once instead of waiting up to a minute (audit, 2026-11-22). Once per reason and
-  // channel, so a page the poll never sees (tab 21 and up) asks once, not every second. Bound: two
-  // logins. The worker spaces these out (background.js SOON_GAP_MS).
+  // NOTE: once per reason and channel, so a page the poll never sees (tab 21 and up) asks once, not every second; background.js SOON_GAP_MS spaces them, seen 2026-11-22
   let askedNew = null;
   let askedShown = null;
   const onVisibility = () => { if (document.hidden) askedShown = null; };
@@ -237,15 +215,13 @@
   }
 
   function tick() {
-    if (!chrome.runtime?.id) { stop(); return; } // Extension reloaded: this instance is orphaned.
-    // A page change Twitch makes must not throw on every tick or disturb the page. Try again next tick.
+    if (!chrome.runtime?.id) { stop(); return; }
     try {
       askIfNeeded();
       attach();
       fit(paint());
       panel?.render(state);
     } catch {
-      // Nothing useful to do; the toolbar badge still reports.
     }
   }
 

@@ -1,4 +1,3 @@
-// Which drops show on a channel, through the real tracker rather than hand-made state.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { update } from './invariants.mjs';
@@ -25,8 +24,6 @@ const poll = (s, campaigns, channels, i) => update(
 );
 const names = (r) => r.drops.map((d) => d.campaignId);
 
-// A daily drop done for today (state.resting, tracker.js restingDrops) beside another tab earning.
-// Found in review, 2026-11-22: listing it alone on its channel hid the other tab's rising drop.
 test('a drop done for today never hides another tab\'s progress, and is never shown as another channel\'s', () => {
   const rest = { id: 'dvd', name: 'GTA DVD Chest', campaignId: 'gta', required: 60, opensAt: T0 + 4 * 3600000 };
   const earning = { id: 'exile-drop', name: 'exile reward', campaignId: 'exile', minutes: 100, required: 240, remaining: 140, pct: 41 };
@@ -55,7 +52,6 @@ test('a channel lists only the drops it can earn', () => {
 });
 
 test('on a channel with no drops, with nothing else open that can earn, nothing is listed', () => {
-  // The reported case: echo_247 and FOXTROT open, ExileCon at 175 of 240 and earnable elsewhere.
   const s = poll(undefined, [camp('exile', 175)], [chan('echo_247'), chan('foxtrot')], 0);
   assert.equal(s.verdict.code, 'idle');
   assert.deepEqual(channelDrops(s, 'echo_247'), { drops: [], from: null });
@@ -102,7 +98,7 @@ test('a lookup that failed is unknown, so it hides nothing', () => {
 });
 
 test('minutes rising from outside this browser: listed off a channel, never on one that cannot earn', () => {
-  // Reported 2026-11-09: on a channel playing another game, every drop in progress was listed.
+  // NOTE: on a channel playing another game, every drop in progress was listed, seen 2026-11-09
   let s = poll(undefined, [camp('exile', 175)], [chan('foxtrot')], 0);
   s = poll(s, [camp('exile', 176)], [chan('foxtrot')], 1);
   assert.equal(s.verdict.code, 'earning');

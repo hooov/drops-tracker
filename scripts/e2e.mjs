@@ -1,8 +1,3 @@
-// End-to-end check in a real browser with a throwaway profile. Run: npm run e2e
-// What is real: Brave, manifest loading, service worker, cookies, tabs, script injection into
-// tabs, badge, popup, Twitch's CORS and auth answers. What is faked: twitch.tv pages (local
-// HTML, so no stream ever plays or adds a slot on your IP) and, after the first steps, GQL
-// answers (from captured fixtures). Screenshots land in scripts/e2e-out/.
 import { chromium } from 'playwright-core';
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,9 +15,7 @@ const fx = loadFixture(root, 'gql-2026-11-06.json');
 const BROWSER = process.env.E2E_BROWSER || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
 const profile = mkdtempSync(join(tmpdir(), 'drops-e2e-'));
 const step = (msg) => console.log(`ok - ${msg}`);
-// Polls an async check in the page until it holds. Never waitForFunction with an async predicate:
-// it returns a Promise, which counts as truthy, so the wait passes at once (measured 2026-11-19:
-// an always-false async predicate "passed" after 11ms). See CONTRIBUTING.md.
+// NOTE: never waitForFunction with an async predicate, its Promise is truthy so the wait passes at once (measured 2026-11-19, CONTRIBUTING.md)
 async function until(page, fn, arg, { timeout = 30000, every = 100 } = {}) {
   const end = Date.now() + timeout;
   for (;;) {
@@ -32,7 +25,6 @@ async function until(page, fn, arg, { timeout = 30000, every = 100 } = {}) {
   }
 }
 
-// A "stream" whose <video> really plays, from a canvas, so currentTime genuinely advances.
 const FAKE_CHANNEL = `<!doctype html><title>fake</title><video id="v" muted autoplay width="640" height="360"></video><script>
   const c = document.createElement('canvas'); c.width = 64; c.height = 36;
   const g = c.getContext('2d'); let n = 0;
@@ -56,8 +48,7 @@ const FAKE_CHANNEL = `<!doctype html><title>fake</title><video id="v" muted auto
   buildRow();
 </script>`;
 
-// Twitch's campaigns page: no video, asks for the list in a batch, and reads the answer straight
-// away. That last part matters: the hook must get its copy before the page uses up the body.
+// NOTE: the page reads the answer straight away, so the hook must get its copy before the body is used up; seen 2026-11-07
 const FAKE_CAMPAIGNS = `<!doctype html><title>campaigns</title><script>
   fetch('https://gql.twitch.tv/gql', { method: 'POST', headers: { 'Content-Type': 'text/plain' },
     body: JSON.stringify([{ operationName: 'SideNav' }, { operationName: 'ViewerDropsDashboard', variables: { fetchRewardCampaigns: true } }]) })
@@ -76,8 +67,6 @@ const ctx = await chromium.launchPersistentContext(profile, {
 });
 
 try {
-  // The popout chat page stays real: it has no video, so it adds no stream, and it proves the
-  // chip and panel work on Twitch's actual markup and headers rather than on a copy of them.
   await ctx.route('https://www.twitch.tv/**', (r) => {
     const url = r.request().url();
     if (url.includes('/popout/')) return r.continue();
@@ -102,14 +91,12 @@ try {
     await popup.screenshot({ path: join(out, `${name}.png`), fullPage: true });
   };
 
-  // 1. No login at all.
   let s = await poll();
   assert.equal(s.verdict.code, 'signed_out');
   assert.equal(await badgeText(), 'OFF');
   await shot('1-signed-out');
   step('no cookie: signed out, without calling Twitch');
 
-  // Settings tab on a fresh install: both helpers on, the debug tools hidden behind Developer mode.
   await popup.click('#tab-settings');
   assert.equal(await popup.isChecked('#auto-refresh'), true, 'Auto-refresh is on by default');
   assert.equal(await popup.isChecked('#auto-reload'), true, 'Auto-reload is on by default');
@@ -117,7 +104,6 @@ try {
   assert.equal(await popup.isChecked('#badge-alerts'), false, 'Badge alerts are off by default');
   assert.equal(await popup.isChecked('#dev-mode'), false, 'Developer mode is off by default');
   assert.equal(await popup.isVisible('#log-section'), false, 'debug tools stay hidden until Developer mode');
-  // Keyboard: arrows move between tabs, and only the selected tab is a Tab stop.
   await popup.focus('#tab-settings');
   await popup.keyboard.press('ArrowLeft');
   assert.equal(await popup.evaluate(() => document.activeElement.id), 'tab-badges');
@@ -130,9 +116,7 @@ try {
   assert.equal(await popup.isVisible('#debug-status'), true);
   assert.deepEqual(await popup.evaluate(async () => (await chrome.storage.local.get('settings')).settings),
     { autoRefresh: true, autoRefreshMinutes: 5, autoReload: true, devMode: true, claimReminders: true, badgeAlerts: false });
-  // Badge alerts: the real switch saves it, and the hint says what it does.
   assert.match(await popup.textContent('#badge-alerts-hint'), /badge no open channel lists/);
-  // Polled by hand: an async waitForFunction predicate returns a Promise, which counts as truthy.
   const savedBadgeAlerts = async (want) => {
     for (let i = 0; i < 20; i++) {
       if ((await popup.evaluate(async () => (await chrome.storage.local.get('settings')).settings?.badgeAlerts)) === want) return;
@@ -145,13 +129,11 @@ try {
   assert.equal(await popup.isChecked('#badge-alerts'), true);
   await popup.click('.toggle:has(#badge-alerts)');
   await savedBadgeAlerts(false);
-  // From here both helpers are switched off, as a user can, so the steps below control when they act.
   await popup.evaluate(() => chrome.storage.local.set({ settings: { autoRefresh: false, autoRefreshMinutes: 5, autoReload: false, devMode: true, claimReminders: true } }));
   await popup.waitForFunction(() => !document.getElementById('auto-reload').checked);
   await popup.click('#tab-mine');
   step('Settings tab: Auto-refresh and Auto-reload on by default; Developer mode shows the debug tools');
 
-  // 2. Real Twitch, from the extension's own origin: CORS must pass and auth failures must map.
   const anon = await sw.evaluate(async () => {
     const r = await fetch('https://gql.twitch.tv/gql', {
       method: 'POST',
@@ -170,7 +152,6 @@ try {
   assert.equal(s.verdict.code, 'signed_out', `real Twitch with a bad token gave ${JSON.stringify(s.verdict)}`);
   step(`real Twitch rejects a bad token and it reads as signed out ("${s.verdict.message}")`);
 
-  // 3. From here GQL is answered from fixtures. fetch is swapped from outside; product code is untouched.
   await sw.evaluate((fixtures) => {
     self.__minutes = 195;
     self.__offset = 0;
@@ -190,14 +171,12 @@ try {
             const campaigns = structuredClone(fixtures.campaigns);
             campaigns[1].timeBasedDrops[0].self.currentMinutesWatched = self.__minutes;
             if (self.__art) campaigns[1].timeBasedDrops[0].benefitEdges[0].benefit.imageAssetURL = self.__art;
-            // No earnedDropRewards: the pinned hash does not return it (hovjsyy's storage, 2026-11-29).
+            // NOTE: the pinned hash does not return earnedDropRewards; seen 2026-11-29
             return { data: { currentUser: { inventory: { dropCampaignsInProgress: campaigns, gameEventDrops: [fixtures.rewardSample] } } } };
           }
           case 'BadgeCollectionEarnedRewards':
-            // A sub badge earned (Horde, as in hovjsyy's Inventory page on 2026-11-29), whose sitewide
-            // row the Sub badges step below must leave out.
+            // NOTE: a sub badge earned (Horde) whose sitewide row the Sub badges step below must leave out; seen 2026-11-29
             self.__earnedAsks = (self.__earnedAsks ?? 0) + 1;
-            // Its nodes as captured: the campaign and the reward only, no group and no status.
             return { data: { currentUser: { id: '0', inventory: { earnedDropRewards: { edges: [{ node: { id: 'e2e-horde-r', campaign: { id: 'e2e-horde', __typename: 'DropsCampaign' }, item: { id: 'e2e-horde-r', name: 'Horde Badge', thumbnailURL: 'https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/e2e.png', pool: null, __typename: 'DropsReward' }, __typename: 'EarnedDropReward' } }], __typename: 'EarnedDropRewardConnection' }, __typename: 'Inventory' }, __typename: 'User' } } };
           case 'VideoPlayerStreamInfoOverlayChannel':
             return { data: { user: v.channel === 'bravo' ? fixtures.channelBravo : fixtures.channelAlpha } };
@@ -212,7 +191,6 @@ try {
       return new Response(JSON.stringify(self.__transform ? self.__transform(answer, ops) : answer), { status: 200 });
     };
   }, fx);
-  // The popup reads the clock too, so it has to move with the worker's.
   await popup.evaluate(() => {
     window.__offset = 0;
     const realNow = Date.now.bind(Date);
@@ -234,20 +212,16 @@ try {
   assert.equal(s.verdict.code, 'waiting');
   assert.equal(s.streams.length, 2);
   assert.equal(s.streams.every((t) => t.playerState === 'playing'), true);
-  // "Checking" says what it waits for, how long that normally takes, and how long it has been.
   await popup.waitForFunction(() => document.querySelector('#verdict-title').textContent === 'Checking');
   assert.match(await popup.textContent('#verdict-detail'), /^Waiting for the (first|next) minute to land\. Twitch adds one about every minute\.$/);
   await popup.waitForFunction(() => /^(\d+m )?\d+s$/.test(document.querySelector('#verdict-age').textContent));
-  // The first check is only a baseline: no red square, and no "0 of the last 1".
   assert.doesNotMatch(await popup.getAttribute('#timeline', 'data-cells') ?? '', /miss/);
   assert.equal(await popup.isVisible('#rate'), false);
   await shot('1b-checking');
   step('injection reads real video state from both tabs; first poll says Checking');
 
-  // A channel change inside Twitch's page, with no reload and no poll asked for by this test: the
-  // page asks for a check itself, within the worker's 10-second spacing (audit, 2026-11-22).
+  // NOTE: the page asks for a check itself, within the worker's 10-second spacing (audit, 2026-11-22)
   const tabLogins = () => popup.evaluate(async () => ((await chrome.storage.local.get('state')).state.streams || []).map((t) => t.login));
-  // The minute's alarm is paused for this step, so only the page's own request can pass it.
   await sw.evaluate(() => chrome.alarms.clear('poll'));
   await bravo.evaluate(() => history.pushState({}, '', '/charlie'));
   await until(popup, async () => ((await chrome.storage.local.get('state')).state.streams || []).some((t) => t.login === 'charlie'), undefined, { timeout: 25000 });
@@ -257,7 +231,6 @@ try {
     return logins.includes('bravo') && !logins.includes('charlie');
   }, undefined, { timeout: 25000 });
   assert.deepEqual((await tabLogins()).sort(), ['alphatv', 'bravo']);
-  // A page opened fresh asks on its first tick, before or after its video mounts.
   const fresh = await ctx.newPage();
   await fresh.goto('https://www.twitch.tv/delta');
   await until(popup, async () => ((await chrome.storage.local.get('state')).state.streams || []).some((t) => t.login === 'delta'), undefined, { timeout: 25000 });
@@ -274,20 +247,17 @@ try {
   const byLogin = Object.fromEntries(s.streams.map((t) => [t.login, t]));
   assert.equal(byLogin.alphatv.credited, true);
   assert.equal(byLogin.bravo.channelState, 'no_drops');
-  // Five more minutes, the last two credited late as Twitch does: nothing, then two at once.
   for (const added of [1, 1, 1, 0, 2]) { await advance(1, added); await alpha.waitForTimeout(150); await poll(); }
   const lastCells = await popup.waitForFunction(() => {
     const cells = (document.getElementById('timeline').dataset.cells || '').split(',').slice(-2);
     return cells.length === 2 && cells.every(Boolean) && cells;
   }).then((h) => h.jsonValue());
   assert.deepEqual(lastCells, ['gain', 'gain'], 'a minute credited late must not be drawn as lost');
-  // Even squares and gaps at 125% display scaling. As grid columns on fractional pixels they were
-  // 9 or 10 screen pixels wide with 2 or 3 pixel gaps. Read from the pixels actually drawn, and
-  // check the canvas maps 1:1 onto the screen so nothing rescales them.
+  // NOTE: as grid columns on fractional pixels, squares were 9 or 10 px wide with 2 or 3 px gaps at 125% display scaling; seen 2026-11-09
   const cdp = await ctx.newCDPSession(popup);
   const view = await popup.evaluate(() => ({ w: innerWidth, h: innerHeight }));
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: view.w, height: view.h, deviceScaleFactor: 1.25, mobile: false });
-  await popup.waitForTimeout(1500); // The panel re-renders every second.
+  await popup.waitForTimeout(1500);
   const strip = await popup.evaluate(() => {
     const canvas = document.querySelector('#timeline canvas');
     const dpr = devicePixelRatio;
@@ -312,7 +282,6 @@ try {
   assert.equal(strip.dpr, 1.25);
   assert.equal(strip.oneToOne, true, `strip canvas is rescaled on screen: ${JSON.stringify(strip)}`);
   assert.equal(strip.squares, 30, JSON.stringify(strip));
-  // Gaps identical; squares share the spare pixels, so they may differ by one screen pixel.
   assert.ok(Math.max(...strip.widths) - Math.min(...strip.widths) <= 1, `squares differ in width on screen: ${JSON.stringify(strip)}`);
   assert.equal(strip.gaps.length, 1, `gaps differ on screen: ${JSON.stringify(strip)}`);
   await shot('2-earning');
@@ -321,7 +290,6 @@ try {
   console.log(`   toolbar panel is ${size.w}x${size.h}px`);
   step('minutes rising: Earning, badge 81%, AlphaTV credited, Bravo labelled as no drops, late minute drawn as counted, strip gaps even at 125%');
 
-  // Chat chip: read the real shadow DOM on the real tab.
   const chip = (page) => page.evaluate(() => {
     const host = document.getElementById('drops-tracker-chip');
     if (!host) return null;
@@ -332,19 +300,17 @@ try {
   await alpha.bringToFront();
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-chip')?.dataset.tone === 'ok');
   let c = await chip(alpha);
-  assert.equal(c.text, '83%'); // 195 + 6 added so far = 201 of 240
+  assert.equal(c.text, '83%');
   assert.equal(c.inGroup, true);
   assert.match(c.title, /Earning on AlphaTV/);
   assert.equal(await rowHeight(alpha), 32, 'chip must not wrap the row');
   await alpha.screenshot({ path: join(out, '8-chip-earning.png') });
   step('chip sits beside the points, reads 83% in green, row stays one line');
 
-  // Twitch rebuilding the row must not lose the chip.
   await alpha.evaluate(() => buildRow());
   await alpha.waitForFunction(() => document.querySelector('[data-test-selector="chat-input-buttons-container"] #drops-tracker-chip'));
   step('chip re-attaches after Twitch rebuilds the row');
 
-  // The points can mount after the row. The chip must not stay stranded at the far left.
   await alpha.evaluate(() => {
     buildRow();
     window.__points = document.querySelector('[data-test-selector="community-points-summary"]');
@@ -360,7 +326,6 @@ try {
   assert.equal(await alpha.evaluate(() => document.getElementById('drops-tracker-chip').style.marginRight), '');
   step('chip moves beside the points when they mount late');
 
-  // Tight chat column: ring with the number inside, and still no second line.
   await alpha.evaluate(() => { document.getElementById('wrap').style.width = '320px'; });
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-chip').dataset.compact === 'true');
   assert.equal(await rowHeight(alpha), 32, 'compact chip must not wrap the row');
@@ -383,8 +348,6 @@ try {
   assert.equal(await rowHeight(alpha), 32);
   step(`320px chat column: ${inRing.text} shown inside the ring on one line; label returns when wider`);
 
-  // A drop waiting to be claimed: a purple count, never the ring's colour. Inside the ring beside
-  // the label; on the ring's corner when chat is narrow and the ring holds the percentage.
   await popup.evaluate(async () => {
     const { state } = await chrome.storage.local.get('state');
     await chrome.storage.local.set({ state: { ...state, unclaimed: [{ id: 'e2e-claim', name: 'Pouch', campaign: 'C', campaignActive: true }] } });
@@ -416,7 +379,6 @@ try {
   assert.deepEqual([look.tone, look.inRing, look.badge], ['ok', null, '1'], JSON.stringify(look));
   assert.equal(await rowHeight(alpha), 32, 'the badge must not wrap the row');
   await alpha.screenshot({ path: join(out, '12c-claim-narrow.png'), clip: { x: 0, y: 672, width: 340, height: 48 } });
-  // Claim reminders switched off in Settings: the count goes, and comes back when switched on.
   const setReminders = (on) => popup.evaluate(async (v) => {
     const { settings } = await chrome.storage.local.get('settings');
     await chrome.storage.local.set({ settings: { ...settings, claimReminders: v } });
@@ -429,11 +391,9 @@ try {
   await alpha.evaluate(() => { document.getElementById('wrap').style.width = '400px'; });
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-chip').dataset.compact === 'false');
   s = await poll();
-  // Back to the fake inventory's own claims (an earned drop from an ended campaign counts too).
   await alpha.waitForFunction((n) => (document.getElementById('drops-tracker-chip').dataset.claims ?? '0') === String(n), s.unclaimed.length);
   step('claim waiting: ring stays green, purple count inside the ring when wide and on its corner when narrow; Settings can hide it');
 
-  // Clicking opens the panel in the page itself. Playwright's selectors pierce open shadow roots.
   await alpha.evaluate(() => document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').click());
   await alpha.waitForSelector('#drops-tracker-panel .panel');
   assert.match(await alpha.textContent('#drops-tracker-panel #verdict-title'), /Earning on AlphaTV/);
@@ -459,7 +419,6 @@ try {
   assert.equal(panel.bg, 'rgb(24, 24, 27)');
   assert.equal(panel.close, true);
   await alpha.screenshot({ path: join(out, '9-chip-panel.png') });
-  // Buttons must survive the 1s refresh, or a click between press and release gets lost.
   const same = await alpha.evaluate(async () => {
     const root = document.getElementById('drops-tracker-panel').shadowRoot;
     const before = root.querySelector('#streams button');
@@ -471,7 +430,6 @@ try {
   await alpha.waitForFunction(() => !document.getElementById('drops-tracker-panel'));
   step(`click opens the panel above the chip (${Math.round(panel.w)}x${Math.round(panel.h)}px); click outside closes it`);
 
-  // Real Twitch page: markup, headers and iframe with nothing faked. Logged out in this profile.
   const real = await ctx.newPage();
   await real.goto('https://www.twitch.tv/popout/twitch/chat', { waitUntil: 'domcontentloaded' });
   const realRow = await real.waitForSelector('[data-test-selector="chat-input-buttons-container"]', { timeout: 25000 }).catch(() => null);
@@ -480,7 +438,7 @@ try {
   assert.equal(await real.evaluate(() => document.querySelectorAll('video').length), 0, 'this page must not play a stream');
   await real.evaluate(() => document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').click());
   await real.waitForSelector('#drops-tracker-panel .panel').catch(async (err) => {
-    // This has timed out now and then on real Twitch only. Say what state it was left in.
+    // NOTE: this has timed out now and then on real Twitch only, so say what state it was left in; seen 2026-11-07
     const seen = await real.evaluate(() => {
       const host = document.getElementById('drops-tracker-panel');
       const link = host?.shadowRoot?.querySelector('link');
@@ -498,7 +456,6 @@ try {
     throw err;
   });
   await real.waitForFunction(() => document.getElementById('drops-tracker-panel').style.visibility === '', null, { timeout: 8000 });
-  // Proves the stylesheet loaded under Twitch's real headers and Twitch's own tokens resolve.
   const realStyle = await real.evaluate(() => {
     const p = document.getElementById('drops-tracker-panel').shadowRoot.querySelector('.panel');
     const cs = getComputedStyle(p);
@@ -509,7 +466,6 @@ try {
   assert.ok(realStyle.token, 'Twitch no longer exposes the design tokens this panel relies on');
   await real.screenshot({ path: join(out, '10-chip-on-real-twitch.png') });
   step(`on real twitch.tv: chip mounted, panel styled from Twitch's own tokens ("${await real.textContent('#drops-tracker-panel #verdict-title')}")`);
-  // The look, judged on real Twitch in dark theme with realistic data rather than on a test page.
   await real.evaluate(() => localStorage.setItem('twilight.theme', '1'));
   await real.reload({ waitUntil: 'domcontentloaded' });
   await real.waitForSelector('[data-test-selector="chat-input-buttons-container"]', { timeout: 25000 });
@@ -533,25 +489,21 @@ try {
   assert.ok(ringText.text, 'the percentage must show in the ring');
   assert.equal(ringText.fill, 'rgb(239, 239, 241)', 'number must use Twitch\'s text colour, not black');
   await real.screenshot({ path: join(out, '14-ring-on-real-twitch.png'), clip: { x: 0, y: 660, width: 300, height: 60 } });
-  // The learner must see real traffic from Twitch's real page.
   const realLearned = await real.evaluate(() => 0).then(() => popup.evaluate(async () => (await chrome.storage.local.get('hashes')).hashes?.learned ?? {}));
   console.log('   hashes learned from real twitch.tv traffic:', Object.keys(realLearned).join(', ') || '(none on this logged-out page)');
   await real.close();
-  // Real Twitch clears the invalid auth cookie, so put it back for the faked steps below.
+  // NOTE: real Twitch clears the invalid auth cookie, so put it back for the faked steps below; seen 2026-11-07
   await sw.evaluate(() => chrome.cookies.set({ url: 'https://www.twitch.tv', name: 'auth-token', value: 'e2einvalidtoken0000000000000000', domain: '.twitch.tv', secure: true }));
   await poll();
 
-  // 4. Player healthy, Twitch stops counting.
-  // One minute per poll like the real alarm; one jump of 5 would read as PC sleep and restart the clock.
+  // NOTE: one minute per poll like the real alarm; one jump of 5 would read as PC sleep and restart the clock; seen 2026-11-07
   for (let i = 0; i < 5; i++) { await advance(1); await alpha.waitForTimeout(150); s = await poll(); }
-  // Bravo is playing too, so a second stream is the named cause (measured 2026-11-09: one stopped
-  // credit until closed), and Reload is not offered because reloading AlphaTV would not fix it.
+  // NOTE: Bravo playing too makes a second stream the named cause, with no Reload (measured 2026-11-09: one stopped credit until closed)
   assert.equal(s.verdict.code, 'stalled');
   assert.equal(s.verdict.cause, 'second_stream');
   assert.match(await popup.textContent('#verdict-detail'), /Bravo is also playing/);
   assert.equal(await popup.isHidden('#verdict-action'), true, 'no Reload button for a second-stream hang');
   step('hang with a second stream playing: names Bravo as the likely cause, offers no reload');
-  // Pause Bravo: from here the hang has no visible cause, which is what Reload and Auto-reload are for.
   await bravo.evaluate(() => document.querySelector('video').pause());
   s = await poll();
   assert.equal(s.verdict.code, 'stalled');
@@ -565,7 +517,6 @@ try {
   assert.equal(bg, 'rgb(24, 24, 27)');
   step('no minutes for 5 min: Not counting, red ! badge, dark UI, no false "earning" label');
 
-  // On-page warning: real DOM on the real tab, readable without opening anything.
   const pillText = (page) => page.evaluate(() => {
     const h = document.getElementById('drops-tracker-pill');
     return h && h.style.display !== 'none' ? h.shadowRoot.querySelector('span').textContent : null;
@@ -586,7 +537,6 @@ try {
   assert.equal(await pillText(alpha), null, 'dismissed pill stays dismissed this episode');
   step(`pill shows on the stream tab at ${Math.round(box.w)}x${Math.round(box.h)}px and stays dismissed`);
 
-  // 5. The reload button really reloads the right tab, and progress recovering clears the alarm.
   const reloaded = alpha.waitForEvent('load', { timeout: 10000 });
   await popup.bringToFront();
   await popup.click('#verdict-action');
@@ -595,11 +545,10 @@ try {
   await alpha.waitForFunction(() => document.querySelector('video').currentTime > 0.3);
   s = await poll();
   assert.equal(s.verdict.code, 'earning');
-  assert.equal(await badgeText(), '85%'); // 195 + 9 added so far = 204 of 240
+  assert.equal(await badgeText(), '85%');
   assert.equal(await pillText(bravo), null);
   step('Reload button reloads the AlphaTV tab; next minute clears the alarm and the pill');
 
-  // Silent loss: the channel changes game while you watch.
   await sw.evaluate(() => { self.__noCampaigns = true; });
   for (let i = 0; i < 3; i++) { await advance(1); await alpha.waitForTimeout(150); s = await poll(); }
   assert.equal(s.verdict.lost, true, JSON.stringify(s.verdict));
@@ -613,7 +562,6 @@ try {
   assert.equal(await pillText(alpha), null);
   step('channel losing its drops mid-watch warns: amber ! badge and pill, cleared on recovery');
 
-  // 6. A genuinely hung player: not paused, no data, clock not moving.
   await alpha.evaluate(() => { const v = document.querySelector('video'); v.srcObject = null; v.play().catch(() => {}); });
   await poll();
   for (let i = 0; i < 3; i++) { await advance(1); await alpha.waitForTimeout(150); s = await poll(); }
@@ -621,7 +569,6 @@ try {
   await shot('4-stalled-frozen');
   step('hung player detected and named');
 
-  // Auto-refresh of the Drops page, driven through the real toggle.
   const dropsPage = await ctx.newPage();
   await dropsPage.goto('https://www.twitch.tv/drops/inventory');
   let dropsLoads = 0;
@@ -638,7 +585,7 @@ try {
   await popup.click('.toggle');
   assert.equal(await popup.isChecked('#auto-refresh'), true);
   assert.equal(await popup.inputValue('#auto-refresh-minutes'), '5');
-  await poll(); // Starts the timer without reloading.
+  await poll();
   for (let i = 0; i < 4; i++) { await advance(1); await poll(); }
   await dropsPage.waitForTimeout(800);
   assert.equal(dropsLoads, 0, 'not before the interval');
@@ -664,11 +611,10 @@ try {
   await popup.click('#tab-mine');
   step('auto-refresh: off when switched off, reloads the Drops page on the chosen interval, never a stream tab');
 
-  // What Twitch breaking looks like. Bodies are the real ones captured on 2026-11-06.
+  // NOTE: bodies are the real ones captured on 2026-11-06; the rewards field fails on about half of real calls
   const STALE = { errors: [{ message: 'PersistedQueryNotFound', extensions: { code: 'PERSISTED_QUERY_NOT_FOUND' } }] };
   const earningNow = async () => { await advance(1, 1); return poll(); };
 
-  // The rewards field failing, as it does on about half of real calls, must change nothing.
   await sw.evaluate(() => {
     self.__transform = (answer, ops) => answer.map((a, i) => {
       if (ops[i].operationName !== 'Inventory') return a;
@@ -681,7 +627,6 @@ try {
   assert.notEqual(await badgeText(), '?');
   step('real partial error on rewards: still reads progress, stays Earning');
 
-  // A channel lookup hash retiring: progress keeps working, and eligibility is not guessed.
   await sw.evaluate((stale) => {
     self.__transform = (answer, ops) => answer.map((a, i) => (ops[i].operationName === 'DropsHighlightService_AvailableDrops' ? stale : a));
   }, STALE);
@@ -691,8 +636,7 @@ try {
   assert.equal(s.verdict.limited, true, JSON.stringify(s.verdict));
   assert.notEqual(s.verdict.code, 'stalled', 'a blind spot must not be called a stall');
   assert.equal(await badgeText(), '?');
-  // Cannot see: grey and dashed, with "?" in the ring for a narrow chat. A new tone name with no CSS
-  // rule falls back to the plain grey ring silently, so read the real computed style.
+  // NOTE: a new tone name with no CSS rule silently falls back to the plain grey ring, so read the real computed style; seen 2026-11-20
   const blind = await alpha.evaluate(() => {
     const host = document.getElementById('drops-tracker-chip');
     const arc = host.shadowRoot.querySelector('.arc');
@@ -701,7 +645,6 @@ try {
   assert.equal(blind.tone, 'unknown', JSON.stringify(blind));
   assert.equal(blind.cap, 'butt', 'round caps would close the dashes');
   assert.equal(new Set(blind.dash.split(' ')).size, 1, `a dash pattern, not a progress arc: ${blind.dash}`);
-  // Progress is still read here, so the ring keeps its percentage; "?" is for no percentage at all.
   assert.match(blind.mark, /^\d+$/, JSON.stringify(blind));
   await shot('15-cannot-check-streams');
   await sw.evaluate(() => { self.__transform = null; });
@@ -709,8 +652,6 @@ try {
   assert.equal(s.verdict.code, 'earning');
   step('channel lookup retired: progress still read, says it cannot check rather than Hung; recovers');
 
-  // Inventory's hashes all retiring, and repair from Twitch's own page. The fake channel page
-  // sends a real request, so the real webRequest listener really sees it.
   const NEW_HASH = 'c'.repeat(64);
   await alpha.evaluate(async (hash) => {
     await fetch('https://gql.twitch.tv/gql', {
@@ -729,8 +670,6 @@ try {
   assert.equal(working, NEW_HASH);
   step('every pinned Inventory hash retired: repaired itself from a hash Twitch\'s page used');
 
-  // The operation logger, through the real webRequest listener: any operation the page sends,
-  // with where it was sent from and its variables' types, never their values.
   await alpha.evaluate(async (hash) => {
     await fetch('https://gql.twitch.tv/gql', {
       method: 'POST',
@@ -738,7 +677,7 @@ try {
       body: JSON.stringify([{ operationName: 'E2eChannelBadgeDrops', variables: { channelID: '987654321', isLoggedIn: true }, extensions: { persistedQuery: { version: 1, sha256Hash: hash } } }]),
     }).catch(() => {});
   }, NEW_HASH);
-  // Polled here: written up to 5s later, by design.
+  // NOTE: the log is written up to 5s later, by design; seen 2026-11-19
   let loggedOps = {};
   for (let i = 0; i < 30 && !loggedOps.E2eChannelBadgeDrops; i++) {
     await new Promise((r) => { setTimeout(r, 500); });
@@ -752,7 +691,6 @@ try {
   assert.equal(JSON.stringify(loggedOps).includes('987654321'), false, 'no variable value is kept');
   step('operation logger: records what Twitch\'s page sends and from which kind of page, no values');
 
-  // No hash left at all: says so, keeps the data, and warns straight away.
   await popup.evaluate(() => chrome.storage.local.remove('hashes'));
   await sw.evaluate((stale) => {
     self.__transform = (answer, ops) => answer.map((a, i) => (ops[i].operationName === 'Inventory' ? stale : a));
@@ -765,7 +703,6 @@ try {
   await shot('16-cannot-track');
   step('all hashes dead: Cannot track, tells you how to repair it, warns at once, not Hung');
 
-  // Malformed data must become a visible error, then recover without a reload.
   await sw.evaluate(() => {
     self.__transform = (answer, ops) => answer.map((a, i) => {
       if (ops[i].operationName === 'Inventory') a.data.currentUser.inventory.dropCampaignsInProgress = [null];
@@ -780,7 +717,6 @@ try {
   assert.equal(s.verdict.code, 'earning');
   step('malformed campaign data: shows an error, polling survives, recovers by itself');
 
-  // Saved state from an older or damaged version must not stop polling.
   await popup.evaluate(() => chrome.storage.local.set({ state: { verdict: null, timeline: 'x', drops: 5 } }));
   s = await poll();
   assert.ok(s?.verdict?.code, 'poll must survive damaged state');
@@ -788,8 +724,7 @@ try {
   assert.equal(s.verdict.code, 'earning');
   step('damaged saved state: polling survives');
 
-  // Minutes going where they cannot help. Amber only when another tab can earn; with nothing else
-  // to earn it is done, in grey (2026-11-20). From the tracker's verdict.
+  // NOTE: amber only when another tab can earn; with nothing else to earn it is done, in grey (2026-11-20)
   const doneMsg = 'loyalty badge is already earned, and nothing else open can earn right now.';
   await popup.evaluate(async (message) => {
     const { state } = await chrome.storage.local.get('state');
@@ -798,8 +733,6 @@ try {
   await popup.waitForFunction(() => document.getElementById('verdict').dataset.tone === 'idle');
   assert.equal(await popup.textContent('#verdict-title'), 'Already earned on AlphaTV');
   assert.equal(await popup.textContent('#verdict-detail'), doneMsg);
-  // Its row says the same and offers no Reload: the tab works, there is nothing to fix.
-  // The credited tab playing (the hang steps above left its player frozen, which a row says first).
   const doneRow = () => popup.$eval('#streams .row', (r) => ({ text: r.textContent, buttons: r.querySelectorAll('button').length }));
   const creditedDone = (message, opens) => popup.evaluate(async ([m, o]) => {
     const { state } = await chrome.storage.local.get('state');
@@ -819,7 +752,6 @@ try {
   assert.match((await doneRow()).text, /Already earned/);
   await shot('13b-wasted-actionable');
   step('wasted on a tab with only a reached drop listed: its row, the strip and the rate line say so');
-  // A daily drop done for today: the row uses the headline's words, not "Already earned".
   await creditedDone('Day 3 Crate is earned for today. The next one opens at 9:21 PM.', 4 * 3600000);
   await popup.waitForFunction(() => document.querySelector('#verdict-title').textContent === 'Done for today on AlphaTV');
   await popup.waitForFunction(() => /Done for today/.test(document.querySelector('#streams .row').textContent));
@@ -833,12 +765,11 @@ try {
   await popup.waitForFunction(() => document.getElementById('verdict').dataset.tone === 'warn');
   assert.equal(await popup.textContent('#verdict-detail'), wastedMsg);
   assert.match(await popup.textContent('#verdict-title'), /^Earning/);
-  s = await earningNow(); // A quiet poll keeps the last judgement; a rising minute judges again.
+  s = await earningNow();
   await popup.waitForFunction(() => document.getElementById('verdict').dataset.tone === 'ok');
   step('minutes credited to an earned drop: amber, says which tab could earn instead; clears on the next minute that rises');
 
-  // A finished reward campaign (drops-tracker#17): with the channel page's answer its row says so;
-  // without it the headline and the row say it cannot be told, in grey, and nothing mentions linking.
+  // NOTE: a finished reward campaign is only told from the channel page's answer, else it reads cannot-be-told in grey (hooov/drops-tracker#17)
   const unprovenMsg = 'Cannot tell whether you have finished Pokémon Night Out Campaign on AlphaTV. The Drops panel in its chat shows your progress.';
   const rewardRow = (channelState, verdict) => popup.evaluate(async ([cs, v]) => {
     const { state } = await chrome.storage.local.get('state');
@@ -855,7 +786,6 @@ try {
   await rewardRow('finished', { code: 'idle', hasStreams: true });
   await popup.waitForFunction(() => document.querySelector('#verdict-title').textContent === 'Not earning');
   assert.match(await popup.textContent('#streams'), /Campaign finished/);
-  // Seen finishing (rewardsDone): the headline says so, in grey, with no other tab's progress.
   const rewardDoneMsg = 'You have earned every watch reward in GTAVI Launch Celebration.';
   await rewardRow('finished', { code: 'idle', hasStreams: true, rewardDone: true, message: rewardDoneMsg });
   await popup.waitForFunction(() => document.querySelector('#verdict-title').textContent === 'Campaign finished');
@@ -863,8 +793,6 @@ try {
   assert.equal(await popup.getAttribute('#verdict', 'data-tone'), 'idle');
   assert.doesNotMatch(await popup.textContent('body'), /outside this browser|Not earning/);
   await shot('13-campaign-finished');
-  // A drop likely earned (leftDrops): the row uses the headline's words and not "Campaign
-  // finished", My Drops keeps a full card, and the inventory the sentence names is one click away.
   const leftMsg = "AlphaTV's Sample Crate is probably earned: it left Twitch's in-progress list at 59 of 60 minutes, and Twitch can remove a finished drop before it shows the last minute. Your Drops inventory on Twitch shows whether you have it.";
   await popup.evaluate(async (message) => {
     const { state } = await chrome.storage.local.get('state');
@@ -880,7 +808,6 @@ try {
   assert.match(leftCard.text, /Sample Crate.*Probably earned\. Left Twitch's list at 59\/60/);
   assert.deepEqual([leftCard.fill, leftCard.minutes], ['100%', 0], 'a full bar, with no "59/60" beside it');
   await shot('13-drop-likely-earned');
-  // The link is not rebuilt on the panel's one-second tick.
   await popup.evaluate(() => { document.querySelector('#verdict-detail a').dataset.kept = '1'; });
   await popup.waitForTimeout(1500);
   assert.equal(await popup.$eval('#verdict-detail a', (a) => a.dataset.kept), '1');
@@ -890,7 +817,6 @@ try {
   step('finished reward campaign: "Campaign finished", or "Cannot tell if finished" in grey without the page\'s answer');
   step('drop likely earned: said result first, row in the same words, card kept, inventory linked');
 
-  // A tracker that stopped polling must not keep showing good news.
   await popup.evaluate(async () => {
     const { state } = await chrome.storage.local.get('state');
     await chrome.storage.local.set({ state: { ...state, lastPollAt: Date.now() - 10 * 60000 } });
@@ -901,8 +827,6 @@ try {
   assert.equal(await popup.textContent('#verdict-title').then((t) => t.startsWith('Earning') || t === 'Checking'), true);
   step('stopped polling: the panel stops saying Earning and says so; clears on the next poll');
 
-  // A channel's own badge campaign, from real answers: never in Inventory, so only the session
-  // reports it. A timer badge is tracked like any drop: flat warns, and rising reads as earning.
   const badgeFx = loadFixture(root, 'badge-2026-11-06.json');
   await sw.evaluate((b) => {
     self.__badgeMinutes = 3;
@@ -933,12 +857,11 @@ try {
   assert.equal(s.verdict.channel, 'AlphaTV');
   assert.equal(s.streams.find((t) => t.login === 'alphatv').channelState, 'eligible');
   await shot('22-badge-earning');
-  // Keep the directory check fresh until the All Drops section installs its /drops/campaigns route.
+  // NOTE: keep the directory check fresh until the All Drops section installs its /drops/campaigns route; seen 2026-12-01
   await popup.evaluate(async () => {
     const now = Date.now();
     await chrome.storage.local.set({ directory: { campaigns: [], at: null, triedAt: now, error: null } });
   });
-  // The Badges tab. The popup sits over a non-channel page here, so it lists any open channel.
   await popup.click('#tab-badges');
   await popup.waitForFunction(() => /The Two Rings/.test(document.getElementById('view-badges').textContent));
   const badgesShown = await popup.textContent('#view-badges');
@@ -952,7 +875,6 @@ try {
   await shot('23-badges-tab');
   await popup.click('#tab-mine');
   assert.equal(await popup.isVisible('#verdict'), true);
-  // In chat it follows the channel of that page, including one with no badges.
   await alpha.bringToFront();
   await alpha.evaluate(() => document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').click());
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-panel')?.style.visibility === '');
@@ -967,20 +889,17 @@ try {
   await bravo.waitForFunction(() => document.getElementById('drops-tracker-panel')?.style.visibility === '');
   await bravo.click('#drops-tracker-panel #tab-badges');
   await bravo.waitForFunction(() => /No badge drops on this channel/.test(document.getElementById('drops-tracker-panel').shadowRoot.getElementById('view-badges').textContent));
-  // Bravo has no drops, and AlphaTV is earning in another tab: the list says that is where they are.
   await bravo.click('#drops-tracker-panel #tab-mine');
   assert.equal(await bravo.textContent('#drops-tracker-panel #drops-label'), 'Watch Drops on AlphaTV');
   assert.match(await bravo.textContent('#drops-tracker-panel #drops'), /The Two Rings/);
   assert.equal(await bravo.locator('#drops-tracker-panel #drops .card').count(), s.active.filter((d) => s.streams.find((t) => t.login === 'alphatv').campaignIds.includes(d.campaignId)).length);
   await bravo.keyboard.press('Escape');
   step('a channel with no drops lists only what another open tab is earning, and names that tab');
-  // A drop Twitch reports no minutes for is listed on its own channel, with no bar (2026-11-19:
-  // Twitch's panel offered it at 0 of 60 while this listed nothing).
+  // NOTE: Twitch's panel offered a drop with no reported minutes at 0 of 60 while this listed nothing (2026-11-19)
   await alpha.bringToFront();
   await alpha.evaluate(() => document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').click());
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-panel')?.style.visibility === '');
   await alpha.click('#drops-tracker-panel #tab-mine');
-  // After opening: opening the panel can start a poll, which would rebuild the list.
   await popup.evaluate(async () => {
     const { state } = await chrome.storage.local.get('state');
     const campaignId = state.streams.find((t) => t.login === 'alphatv').campaignIds[0];
@@ -998,9 +917,7 @@ try {
   assert.equal(pendingCard.bars, 0, 'no minutes reported, so no bar');
   const reachedText = await alpha.evaluate(() => [...document.getElementById('drops-tracker-panel').shadowRoot.querySelectorAll('#drops .card')].find((c) => /Already Reached/.test(c.textContent)).textContent);
   assert.match(reachedText, /Watch time reached/, 'a drop at its requirement does not say "Watch 0m to earn"');
-  // A daily drop done for today: full, with a timer to the next day in the minutes' place, ticking
-  // (Twitch's panel: "Day complete", "Day opens in 4h"; 2026-11-22).
-  // The time from the channel page's clock: the popup's runs ahead with the fake polls.
+  // NOTE: time comes from the channel page's clock, the popup's runs ahead with the fake polls; Twitch's panel shows "Day complete", "Day opens in 4h" (2026-11-22)
   const pageNow = await alpha.evaluate(() => Date.now());
   await popup.evaluate(async (opensAt) => {
     const { state } = await chrome.storage.local.get('state');
@@ -1031,10 +948,8 @@ try {
   await popup.bringToFront();
   step('Badges tab: shows sub and watch drops with progress, follows the channel, and says when there are none');
 
-  // A badge only ChannelDropsCampaigns lists (captured 2026-11-19), its minutes from the reward
-  // inventory, drawn by the real popup.
   const ccFx = loadFixture(root, 'channel-campaigns-2026-11-19.json');
-  // loadFixture shifts from 2026-11-06, so a capture from 11-19 would not have started yet.
+  // NOTE: loadFixture shifts from 2026-11-06, so a capture from 11-19 would not have started yet; seen 2026-11-19
   for (const x of ccFx.answer.data.channelDropCampaigns) x.startAt = new Date(Date.now() - 86400000).toISOString();
   const invFx = loadFixture(root, 'reward-inventory-2026-11-19.json');
   await sw.evaluate(([cc, inv]) => {
@@ -1043,7 +958,7 @@ try {
     camp.id = '2599eac2-414e-4165-8dfb-9184ea99f927';
     camp.rewardGroups[0].id = 'afe7886c-e437-11f1-8716-0a58a9feac02';
     camp.rewardGroups[0].self.currentMinutesWatched = 45;
-    // The captured badge's groups name its own channel; served here for AlphaTV, so they name AlphaTV.
+    // NOTE: the captured badge's groups name its own channel, so they are served here as AlphaTV; seen 2026-11-22
     const ccHere = structuredClone(cc.answer);
     for (const x of ccHere.data.channelDropCampaigns) {
       for (const g of x.rewardGroups) if (g.progressCriteria?.channels) g.progressCriteria.channels = [{ id: '10000001' }];
@@ -1072,15 +987,12 @@ try {
   assert.equal(await popup.locator('#view-badges .bar').count(), 1, 'only the watch drop has a bar');
   step('Badges tab: a badge only ChannelDropsCampaigns lists, with minutes from the reward inventory');
 
-  // Badges not earned yet: the same answer's sitewide campaign, remembered by the poll. Its one BADGE
-  // is in no owned list and its chest (POOL) cannot be told; the channel's own badge stays above.
   await popup.waitForSelector('#unearned-list .dir-row');
   const unearned = () => popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => [...r.querySelectorAll('p')].map((p) => p.textContent)));
   const [gtaRow, ...others] = await unearned();
   assert.equal(others.length, 0);
   assert.equal(gtaRow[0], 'GTAVI Launch Celebration');
   assert.equal(gtaRow[1], 'Not all earned');
-  // Its daily chest, from the reward inventory: today's window done, one of six days granted.
   assert.equal(gtaRow[2], 'Done for today, then 1h on 5 more days');
   assert.deepEqual(gtaRow.slice(3), ['Golden Iguana: watch 1h', 'GTA DVD Chest: cannot tell if earned, done for today, then 1h on 5 more days', 'Some badges may need more than watching.']);
   const gtaPill = await popup.$eval('#unearned-list .dir-row .left-pill', (p) => [p.textContent, /^Ends /.test(p.title)]);
@@ -1097,24 +1009,18 @@ try {
   await popup.click('#unearned-list .dir-row summary');
   assert.equal(await popup.isVisible('#unearned-list .dir-more'), true);
   await shot('28-badges-not-earned');
-  // Sub badges, below: none from this answer. Foxtrot's own sub badge is a channel's, not a global
-  // one, so it is left out; GTAVI's sub chests come without their pool here, so they cannot be told
-  // from its emote chests. The section stays hidden until the channel page's answer (further down).
+  // NOTE: Foxtrot's own sub badge is a channel's, not a global one; GTAVI's sub chests come without their pool here, so they cannot be told from emote chests; seen 2026-11-29
   assert.equal(await popup.isHidden('#subs'), true, 'no Sub badges section from a poll');
   assert.equal(await popup.locator('#sub-list .sub-card').count(), 0);
   const subsStored = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges);
   assert.equal((subsStored || []).length, 0, 'a channel\'s own sub badge is not remembered');
-  // One stored by the first build of this list (scope channel, as in hovjsyy's storage on 2026-11-29)
-  // is not shown either, and the section stays hidden.
+  // NOTE: one stored by the first build of this list (scope channel) is not shown either; seen 2026-11-29
   await popup.evaluate(() => chrome.storage.local.set({ seenSubBadges: [{ id: 'g-nov', campaignId: 'c-nov', campaign: 'Goodbye November 2026', name: 'Goodbye November 2026', art: [], rewardIds: [], subs: 2, endAt: Date.now() + 86400000, scope: 'channel', at: Date.now() }] }));
   await popup.waitForTimeout(300);
   assert.equal(await popup.isHidden('#subs'), true, 'a stored channel badge does not show the section');
   assert.equal(await popup.locator('#sub-list .sub-card').count(), 0);
   await popup.evaluate(() => chrome.storage.local.remove('seenSubBadges'));
   step('Sub badges: a channel\'s own sub badge is left out, so a poll alone shows no section');
-  // Two more campaigns remembered from other channels, as the poll stores them: Evolutions, with no
-  // progress reported, and OSRS, its 59 minutes left known from Inventory and 20 minutes to go.
-  // Meanwhile AlphaTV is earning something else.
   const osrsFx = loadFixture(root, 'highlight-omitted-2026-11-22.json');
   const pokeFx = loadFixture(root, 'pokemon-campaigns-2026-11-23.json');
   const nowThere = await popup.evaluate(() => Date.now());
@@ -1164,7 +1070,6 @@ try {
   const wide = await popup.evaluate(() => [...document.querySelectorAll('#unearned-list, #unearned-list .dir-row, #unearned-list .tag')].filter((x) => x.scrollWidth > x.clientWidth + 1).length);
   assert.equal(wide, 0, 'nothing is cut off sideways');
   await popup.evaluate(() => { document.querySelector('#unearned-list .dir-row[data-id="b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"]').open = true; });
-  // The two are gone again for the rest of the run.
   await popup.evaluate(async (ids) => {
     const { seenBadges } = await chrome.storage.local.get('seenBadges');
     await chrome.storage.local.set({ seenBadges: seenBadges.filter((c) => !ids.includes(c.id)) });
@@ -1172,8 +1077,6 @@ try {
   await popup.waitForFunction(() => document.querySelectorAll('#unearned-list .dir-row').length === 1);
   step('Badges not earned yet: watch time, Next, done for today, too late, and the line to close the earning channel');
 
-  // Another account signs in between two polls (the cookie changes, nothing is seen signed out) while
-  // the reward inventory cannot be read: the first account's days are no longer shown.
   const watchLine = () => popup.$eval('#unearned-list .dir-row[data-id="b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"]', (r) => r.querySelectorAll('summary p')[2].textContent);
   const loginAs = (value) => sw.evaluate((v) => chrome.cookies.set({ url: 'https://www.twitch.tv', name: 'auth-token', value: v, domain: '.twitch.tv', secure: true }), value);
   await sw.evaluate(() => {
@@ -1197,8 +1100,6 @@ try {
   await poll();
   await popup.waitForFunction(() => /Done for today, then 1h on 5 more days/.test(document.getElementById('unearned-list').textContent));
   step('another account signing in: the last one\'s progress is gone at once, and the sign-in is stored nowhere');
-  // A poll redraws the list when something in it changed: here the badge turns up owned, which
-  // leaves only the chest. The opened row stays open.
   await sw.evaluate(() => {
     const before = self.__transform;
     self.__transform = (answer, ops) => before(answer, ops).map((a, i) => (ops[i].operationName !== 'Inventory' ? a : {
@@ -1210,7 +1111,6 @@ try {
   await popup.waitForFunction(() => /Cannot tell if earned/.test(document.getElementById('unearned-list').textContent));
   assert.equal(await popup.isVisible('#unearned-list .dir-more'), true, 'an opened row stays open through a redraw');
   assert.doesNotMatch(await popup.textContent('#unearned-list'), /Golden Iguana/, 'owned, so not listed');
-  // Twitch's channel page says the chest is finished: nothing left to earn, so the row goes.
   await popup.evaluate(() => chrome.storage.local.set({ claimedGroups: [{ campaignId: 'b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0', groupId: '2283245e-d15c-11f1-8cdd-0a58a9feac02', endAt: Date.now() + 86400000, at: Date.now() }] }));
   await popup.waitForFunction(() => document.getElementById('unearned-list').hidden);
   assert.equal(await popup.textContent('#unearned-none'), 'None among the campaigns seen so far.');
@@ -1221,8 +1121,6 @@ try {
   s = await poll();
   step('timer badge: listed in My Drops, flat minutes warn with a red !, rising minutes read as earning');
 
-  // Auto-reload, through the real toggle and real tab reloads. The channel page is fake, so no
-  // stream plays. A badge is tracked the same way, so what holds here holds for one.
   let alphaLoads = 0;
   let bravoLoads = 0;
   const onAlphaLoad = () => { alphaLoads++; };
@@ -1281,8 +1179,6 @@ try {
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-chip'));
   step('auto-reload: off when switched off, reloads only the hung tab, 10 minutes apart, stops at 3, reports recovery');
 
-  // The minute log, read from a real video in a real tab through the real poll.
-  // Bravo was paused at step 4; the log is checked with both playing.
   await bravo.evaluate(() => document.querySelector('video').play());
   await bravo.waitForFunction(() => !document.querySelector('video').paused);
   await alpha.bringToFront();
@@ -1332,7 +1228,6 @@ try {
   assert.equal(await popup.textContent('#log-summary'), 'Lost minutes');
   assert.equal(await popup.isVisible('#log-paused'), false);
 
-  // The Debug tab, read off the real state, and a copy read back from the real clipboard.
   await popup.click('#debug-status summary');
   const debugShown = await popup.textContent('#debug-rows');
   assert.match(debugShown, /Verdict/);
@@ -1344,7 +1239,7 @@ try {
   await advance(1);
   await popup.click('#debug-poll');
   await until(popup, async (t) => (await chrome.storage.local.get('state')).state.lastPollAt > t, beforeCheck, { timeout: 8000 });
-  // Reading the clipboard back is refused in this test browser, so see the text on its way in.
+  // NOTE: reading the clipboard back is refused in this test browser, so see the text on its way in; seen 2026-11-07
   await popup.evaluate(() => {
     const real = navigator.clipboard.writeText.bind(navigator.clipboard);
     navigator.clipboard.writeText = (text) => { window.__copied = text; return real(text); };
@@ -1361,15 +1256,12 @@ try {
   await popup.click('#tab-mine');
   assert.equal(await popup.isVisible('#auto-reload'), false, 'settings live in the Settings tab');
   step('minute log: records real player state each minute, compares conditions, clears');
-  // In the chat panel too, where the module has to load under Twitch's page.
   await alpha.bringToFront();
   await alpha.evaluate(() => document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').click());
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-panel')?.style.visibility === '');
   await alpha.click('#drops-tracker-panel #tab-settings');
   await alpha.waitForSelector('#drops-tracker-panel #auto-reload-note', { state: 'attached' });
-  // With Developer mode on, its two closed sections may push the tab past the panel (Tyler's call,
-  // 2026-11-19, when Badge alerts was added): the panel scrolls, so nothing may be cut off. With it
-  // off, which is everyone else, the tab must fit.
+  // NOTE: with Developer mode on, its two closed sections may push the tab past the panel so it scrolls; with it off the tab must fit (2026-11-19)
   const settingsFit = () => alpha.evaluate(() => {
     const h = document.getElementById('drops-tracker-panel');
     return { over: h.scrollHeight - h.clientHeight, scrolls: getComputedStyle(h).overflowY === 'auto' };
@@ -1387,8 +1279,6 @@ try {
   await popup.bringToFront();
   step('Settings tab with Developer mode: holds the settings and log, shows real state, runs a check, copies with no token');
 
-  // All Drops. The list only comes from Twitch's own page, so this drives the real path: a real
-  // background tab, the real page-world hook on a real fetch, the real bridge to the worker.
   const realNow = Date.now();
   const inDays = (d) => new Date(realNow + d * 86400000).toISOString();
   const liveCampaign = (i, patch = {}) => ({
@@ -1429,12 +1319,8 @@ try {
     return r.fulfill({ headers, body: JSON.stringify(dashboardBody) });
   });
 
-  // A channel page's DropChannelCampaignsProgress answer, read by the real page hook in the page's
-  // own world: the day names reach storage, and the page gets every answer whole, the one read
-  // and one it does not read. The answer is constructed from the query's fields (2026-11-22).
+  // NOTE: the DropChannelCampaignsProgress answer is constructed from the query's fields (2026-11-22)
   const dayAnswer = [{ data: { ok: 'other' } }, { data: { channelDropCampaignsProgress: [{ id: 'e2e-gta', endAt: inDays(30), rewardGroups: [{ id: 'e2e-dvd', progressCriteria: { requirementType: 'WATCH', requirements: { minutesWatched: 60 }, repeatableConfig: { repeatableTimes: 6 } }, rewards: [{ id: 'chest', name: 'GTA DVD Chest', distributionType: 'POOL', pool: { id: 'pool', rewards: ['Purple Chain', 'Bronze Chain', 'Silver Chain', 'Gold Chain', 'Diamond Chain', 'Miami Chain'].map((name, i) => ({ id: `r${i}`, name, thumbnailURL: `https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/e2e${i}.png` })) } }], self: { status: 'IN_PROGRESS', currentMinutesWatched: 48, grantCount: 4 } }, { id: 'e2e-ball', progressCriteria: { requirementType: 'WATCH', requirements: { minutesWatched: 20 }, repeatableConfig: { repeatableTimes: 3 } }, rewards: [{ id: 'ball', name: 'Ball', distributionType: 'POOL' }], self: { status: 'CLAIMED', currentMinutesWatched: 20, grantCount: 3 } }] }] } }];
-  // Two sub badge chests in the same answer, the first already claimed: only this answer has a
-  // chest's pool, so only here can a sub badge chest be told from a sub emote chest.
   dayAnswer[1].data.channelDropCampaignsProgress[0].name = 'GTAVI Launch Celebration';
   dayAnswer[1].data.channelDropCampaignsProgress[0].rewardGroups.push(...[1, 2].map((n) => ({
     id: `e2e-sub${n}`,
@@ -1443,8 +1329,7 @@ try {
     rewards: [{ id: 'subchest', name: 'GTA Sub Badge Chest', distributionType: 'POOL', pool: { id: 'subpool', rewards: [0, 1, 2].map((i) => ({ id: `sb${i}`, name: `Sub badge ${i}`, distributionType: 'BADGE', thumbnailURL: `https://static-cdn.jtvnw.net/badges/v1/e2e-sub${i}/3` })) } }],
     self: { status: n === 1 ? 'CLAIMED' : 'IN_PROGRESS', nextEligibleAt: null },
   })));
-  // The chests' pool art, served: unserved, these made-up URLs went to the real CDN, failed and removed
-  // themselves, so counting them raced that round trip (lost once the Badges tab opened earlier).
+  // NOTE: unserved, these made-up pool art URLs went to the real CDN, failed and removed themselves, racing the count; seen 2026-11-29
   const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
   await ctx.route('https://static-cdn.jtvnw.net/badges/v1/e2e-sub*/**', (r) => r.fulfill({ contentType: 'image/png', body: PIXEL }));
   await ctx.route('https://gql.twitch.tv/**', (r) => {
@@ -1462,19 +1347,14 @@ try {
   const dayStored = await popup.evaluate(async () => (await chrome.storage.local.get('dayRewards')).dayRewards);
   assert.deepEqual(dayStored.map((x) => [x.campaignId, x.groupId, x.days.map((d) => d.name)[4], x.days[4].image]), [['e2e-gta', 'e2e-dvd', 'Diamond Chain', 'https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/e2e4.png']]);
   assert.equal(JSON.stringify(dayStored).includes('grantCount'), false, 'no progress kept');
-  // The finished group from the same answer: which one, and when its campaign ends, nothing else.
   const claimStored = await popup.evaluate(async () => (await chrome.storage.local.get('claimedGroups')).claimedGroups);
   assert.deepEqual(claimStored.map((x) => Object.keys(x).sort()), [['at', 'campaignId', 'endAt', 'groupId']]);
   assert.deepEqual([claimStored[0].campaignId, claimStored[0].groupId], ['e2e-gta', 'e2e-ball']);
-  // The sub badge chests: both remembered with their pool's art, the claimed one marked done for this
-  // account, and the panel lists only the other. No live channel runs it, so no Open link.
   await until(popup, async () => (await chrome.storage.local.get('subClaimed')).subClaimed?.length === 1);
   const pageSubs = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges.filter((b) => b.campaignId === 'e2e-gta'));
   assert.deepEqual(pageSubs.map((b) => [b.id, b.name, b.subs, b.art.length]), [['e2e-sub1', 'GTA Sub 1 Badge', 1, 3], ['e2e-sub2', 'GTA Sub 2 Badge', 2, 3]]);
   assert.equal(JSON.stringify(pageSubs).includes('IN_PROGRESS'), false, 'no progress kept with the badges');
-  // The global sub badges from the saved sitewide list, with no channel opened: Twitch Gaming's sub
-  // drops as in hovjsyy's list on 2026-11-29, read by the real parser. Riot's sub drop is another
-  // owner's, so it is left out.
+  // NOTE: Riot's sub drop is another owner's, so it is left out of the global sub badges; seen 2026-11-29
   const subNow = await popup.evaluate(() => Date.now());
   const subIn = (d) => new Date(subNow + d * 86400000).toISOString();
   const subCampaign = (id, name, game, owner, end, drops) => ({
@@ -1491,17 +1371,15 @@ try {
     subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
     subCampaign('e2e-horde', 'Horde and Alliance Badges', 'World of Warcraft', 'Twitch Gaming', 2, [['e2e-horde1', 1]]),
   ] }, rewardCampaignsAvailableToUser: [] } };
-  // Nothing asked for earned rewards while the sitewide list had no global sub badge.
   assert.equal(await sw.evaluate(() => self.__earnedAsks ?? 0), 0, 'earned rewards not asked with no global sub badge listed');
-  // Matched by name against the real GlobalBadges answer (2026-11-29), as acceptCapture does.
+  // NOTE: matched by name against the real GlobalBadges answer, as acceptCapture does (2026-11-29)
   const globalsFx = loadFixture(root, 'global-badges-2026-11-29.json');
   await popup.evaluate(async ([item, globals]) => {
     const { parseDirectory, parseGlobalBadges, matchGlobalBadges } = await import(chrome.runtime.getURL('lib/twitch.js'));
     const now = Date.now();
     await chrome.storage.local.set({ directory: matchGlobalBadges({ ...parseDirectory(item, now), at: now, triedAt: now, error: null }, parseGlobalBadges(globals)) });
   }, [sitewideSubs, globalsFx]);
-  // Now a global sub badge is listed, and opening the Badges tab asks the earned rewards at once, with
-  // no poll of ours (hovjsyy, 2026-11-29): Horde is earned.
+  // NOTE: with a global sub badge listed, opening the Badges tab asks the earned rewards at once, with no poll of ours (2026-11-29)
   const tabBefore = await popup.$eval('.tabs [aria-selected="true"]', (t) => t.id);
   await popup.click('#tab-badges');
   await until(popup, async () => (await chrome.storage.local.get('state')).state.subEarned?.groups?.length === 1);
@@ -1517,13 +1395,9 @@ try {
     ['DOOM: The Dark Ages', 'DOOM: The Dark Ages Badge', 'Subscribe or gift a sub'],
   ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s, the watch drop and the earned Horde left out; DOOM\'s badge found by name');
   const globalArt = await popup.$$eval('#sub-list .sub-card', (list) => list.slice(0, 2).map((c) => c.querySelector('.art img')?.getAttribute('src') ?? null));
-  // OSRS: no badge has its campaign's name, so its box art (gone here: the e2e serves no image); DOOM: its badge.
   assert.equal(globalArt[1], 'https://static-cdn.jtvnw.net/badges/v1/80e404b7-673b-4ca8-ab69-1779f9685eec/3');
-  // Time left, as Twitch's pill: a day and a half reads 2D; the date in its tooltip; amber under three
-  // days, green after, each a light tint.
   const pills = await popup.$$eval('#sub-list .sub-card .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title), getComputedStyle(p).backgroundColor]));
   assert.deepEqual(pills.slice(0, 2), [['2D', true, 'rgb(255, 224, 163)'], ['12D', true, 'rgb(184, 240, 207)']]);
-  // Each links to its game's category, where a channel to sub on is found.
   const subLinks = await popup.$$eval('#sub-list .sub-card', (list) => list.map((c) => { const a = c.querySelector('.dir-links a'); return a && [a.textContent, a.href, a.target]; }));
   assert.deepEqual(subLinks.slice(0, 2), [
     ['Browse Old School RuneScape', 'https://www.twitch.tv/directory/game/Old%20School%20RuneScape', '_blank'],
@@ -1537,7 +1411,6 @@ try {
   assert.notEqual(await popup.$eval('#sub-list', (x) => getComputedStyle(x).maxHeight), 'none', 'Sub badges list has a bounded scroll container');
   assert.equal(await popup.$$eval('#sub-list .sub-card', (cards) => getComputedStyle(cards[1]).marginTop), '6px', 'sub cards keep compact 6px spacing over .card + .card');
   assert.equal(await popup.locator('#subs .bar, #subs input, #subs .toggle').count(), 0, 'no toggle and no bar');
-  // The art slot is always there; the e2e serves no badge image, so the img removes itself on error.
   assert.equal(await popup.locator('#sub-list .sub-card .art').count(), subRows.length, 'a badge art slot each');
   assert.equal(/e2e_days|10000001|"1"/i.test(JSON.stringify(pageSubs)), false, 'no channel is kept');
   await popup.evaluate(() => { document.getElementById('subs').scrollIntoView(); });
@@ -1546,7 +1419,6 @@ try {
   const subsWide = await popup.evaluate(() => [...document.querySelectorAll('#subs, #subs .sub-card, #subs p')].filter((x) => x.scrollWidth > x.clientWidth + 1).length);
   assert.equal(subsWide, 0, 'nothing in Sub badges is cut off sideways');
   await popup.click(`#${tabBefore}`);
-  // Opened again within the minute: not asked again.
   await popup.click('#tab-badges');
   await popup.waitForTimeout(1500);
   assert.equal(await sw.evaluate(() => self.__earnedAsks), 1, 'not asked again within EARNED_OPEN_MS');
@@ -1556,7 +1428,7 @@ try {
   step('channel page: the hook passes its answers through whole, keeps a reward drop\'s day names and which groups are finished');
   step('Sub badges: chests from the channel page with their pool, a claimed one left out');
   step('Sub badges: the global ones from the saved sitewide list, without opening a channel');
-  // Real Twitch clears an invalid token whenever it sees one, so put it back before each step that needs it.
+  // NOTE: real Twitch clears an invalid token whenever it sees one, so put it back before each step that needs it; seen 2026-11-07
   const fakeLogin = () => sw.evaluate(() => chrome.cookies.set({ url: 'https://www.twitch.tv', name: 'auth-token', value: 'e2einvalidtoken0000000000000000', domain: '.twitch.tv', secure: true }));
   const campaignTabs = () => ctx.pages().filter((p) => p.url().includes('/drops/campaigns')).length;
   const dirRows = (page) => page.$$eval('#dir-list .dir-row', (rows) => rows.map((r) => r.querySelector('.strong').textContent));
@@ -1581,7 +1453,6 @@ try {
   assert.equal(campaignTabs(), 0, 'the background tab must close itself');
   step('All Drops: opened from a background tab that closes itself; yours first, expired and ended left out');
 
-  // The whole point of the layout: 117 rows in a panel that does not scroll.
   await popup.waitForTimeout(300);
   await popup.setViewportSize({ width: 326, height: 600 });
   const popupFit = await popup.evaluate(() => {
@@ -1596,7 +1467,6 @@ try {
   await popup.screenshot({ path: join(out, '17-all-drops.png') });
   step(`117 campaigns fit: list scrolls inside (${popupFit.height}px), panel ${popupFit.page}px with no scroll of its own`);
 
-  // Search, and that a row opens with the right links.
   await popup.fill('#dir-search', 'game 11');
   await popup.waitForFunction(() => document.querySelectorAll('#dir-list .dir-row').length < 10);
   assert.match(await popup.textContent('#dir-status'), /^\d+ of 117 active/);
@@ -1613,7 +1483,6 @@ try {
   await popup.fill('#dir-search', '');
   step('search filters and says when nothing matches; an open row survives the 1s refresh');
 
-  // No extra page loads from a list that is still fresh.
   await popup.click('#tab-mine');
   assert.equal(await popup.isVisible('#verdict'), true);
   await popup.click('#tab-all');
@@ -1622,7 +1491,6 @@ try {
   assert.equal(campaignPageLoads, 1, 'a fresh list must not open another tab');
   step('reopening the tab uses the saved list and opens nothing');
 
-  // Twitch failing: the old list stays with its age, the failure says so, the tab still closes.
   dashboardMode = 'integrity';
   await fakeLogin();
   await popup.click('#dir-refresh');
@@ -1646,7 +1514,6 @@ try {
   assert.equal(campaignPageLoads, beforeRetry, 'a recent failure must not reopen a tab on every click');
   step('Twitch\'s page never answering: times out, tab closed, offers the link, no retry on every click');
 
-  // Visiting the page yourself repairs the list, with no background tab involved.
   dashboardMode = 'ok';
   dashboardBody = buildDashboard(3, [liveCampaign(903, { game: { boxArtURL: null, displayName: 'New <b>Game</b>', id: '903' } })]);
   const visit = await ctx.newPage();
@@ -1660,8 +1527,6 @@ try {
   await visit.close();
   step('visiting Twitch\'s page refreshes the list by itself and clears the failure; names cannot inject markup');
 
-  // The same saved list in the Badges tab: opening it when stale auto-loads (matching All Drops),
-  // reopening while fresh opens nothing, and the refresh button forces a reload.
   await popup.evaluate(async () => {
     const { directory } = await chrome.storage.local.get('directory');
     await chrome.storage.local.set({ directory: { ...directory, at: directory.at - 3 * 3600000, triedAt: directory.at - 3 * 3600000 } });
@@ -1675,9 +1540,7 @@ try {
   await popup.waitForFunction(() => /^Sitewide list updated \d+s ago$/.test(document.getElementById('unearned-status').textContent), null, { timeout: 15000 });
   assert.equal(campaignPageLoads, beforeBadges + 1, 'opening Badges when stale auto-loads once');
   await popup.screenshot({ path: join(out, '29-badges-sitewide-unseen.png') });
-  // Reopening Badges while fresh opens no page. Even while a slow signed-out GameLive lookup is
-  // in flight, Refresh must not be blocked and a fresh capture must close its tab without waiting.
-  await advance(6, 0); // Past RESOLVE_GAP_MS (5m) while directory stays fresh (30m).
+  await advance(6, 0);
   await popup.evaluate(async () => {
     const { directory } = await chrome.storage.local.get('directory');
     await chrome.storage.local.set({
@@ -1705,8 +1568,6 @@ try {
     'refresh icon stays 24x24 over .round',
   );
   await fakeLogin();
-  // By keyboard: forcing a refresh while GameLive is still hung must immediately reload and close
-  // the background tab without waiting on GameLive, dim the button, not double-fire, and keep focus.
   await popup.focus('#unearned-load');
   await popup.keyboard.press('Enter');
   await popup.waitForFunction(() => document.getElementById('unearned-load').getAttribute('aria-disabled') === 'true');
@@ -1729,7 +1590,6 @@ try {
   await popup.click('#tab-all');
   step('Badges tab: auto-loads when stale, skips when fresh, refresh icon forces reload, failure keeps the list');
 
-  // Logged out: says so without opening a page.
   await sw.evaluate(() => chrome.cookies.remove({ url: 'https://www.twitch.tv', name: 'auth-token' }));
   const beforeOut = campaignPageLoads;
   await popup.click('#dir-refresh');
@@ -1737,7 +1597,6 @@ try {
   assert.equal(campaignPageLoads, beforeOut);
   step('signed out: says so and opens nothing');
 
-  // The chat panel, on the page, where Twitch's keyboard shortcuts live.
   dashboardBody = buildDashboard(115);
   await fakeLogin();
   await popup.click('#dir-refresh');
@@ -1779,7 +1638,6 @@ try {
   await alpha.waitForFunction(() => !document.getElementById('drops-tracker-panel'));
   step(`in chat: list fits above the chip (${chatFit.avail} free), typing stays out of Twitch's shortcuts, Escape still closes`);
 
-  // A worker that died mid-load must not leave its tab open for good.
   await popup.bringToFront();
   await popup.evaluate(async () => {
     const t = await chrome.tabs.create({ url: 'https://www.twitch.tv/drops/campaigns', active: false });
@@ -1787,7 +1645,6 @@ try {
   });
   await fakeLogin();
 
-  // 7. Failure must not look like a stall, and must not lose the last good data.
   await sw.evaluate(() => { self.__realFakeFetch = self.fetch; self.fetch = async () => { throw new TypeError('offline'); }; });
   s = await poll();
   assert.equal(s.verdict.code, 'error');
@@ -1796,24 +1653,19 @@ try {
   await shot('5-network-error');
   step('network failure: Cannot read Twitch, not Stalled, last data kept');
 
-  // 8. The token must never be persisted.
   const stored = await popup.evaluate(async () => JSON.stringify(await chrome.storage.local.get(null)));
   assert.ok(!stored.includes('e2einvalidtoken'), 'token leaked into storage');
   step('auth token is not in extension storage');
 
-  // 9. Reloading the extension with Twitch tabs open: what every update does.
   await alpha.bringToFront();
   await alpha.evaluate(() => { document.getElementById('drops-tracker-chip').dataset.old = 'yes'; });
-  // The same call as the Reload button on brave://extensions. chrome.runtime.reload() is no use
-  // here: on a command-line-loaded extension it leaves it unloaded (ERR_BLOCKED_BY_CLIENT).
+  // NOTE: chrome.runtime.reload() leaves a command-line-loaded extension unloaded (ERR_BLOCKED_BY_CLIENT), so use the brave://extensions Reload call; seen 2026-11-07
   const extensionsPage = await ctx.newPage();
   await extensionsPage.goto('chrome://extensions/');
-  // Developer mode is part of the install steps. With it off the browser disables an unpacked
-  // extension on reload (disable reason: unsupportedDeveloperExtension).
+  // NOTE: with Developer mode off the browser disables an unpacked extension on reload (unsupportedDeveloperExtension); seen 2026-11-07
   await extensionsPage.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
   await extensionsPage.evaluate((id) => chrome.developerPrivate.reload(id, { failQuietly: false }), extId);
   await alpha.bringToFront();
-  // A chip without the mark can only have come from the reloaded extension.
   await alpha.waitForFunction(() => {
     const c = document.querySelectorAll('#drops-tracker-chip');
     return c.length === 1 && !c[0].dataset.old;
@@ -1826,13 +1678,10 @@ try {
   await alpha.evaluate(() => document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').click());
   await alpha.waitForSelector('#drops-tracker-panel .panel');
   step('extension reload: open tab ends with exactly one working chip, no tab reload needed');
-  // The tab planted before step 7 stands for one left by a worker that died mid-load.
   for (let i = 0; i < 40 && campaignTabs() > 0; i++) await alpha.waitForTimeout(250);
   assert.equal(campaignTabs(), 0, 'a tab left by a dead worker must be closed on the next wake');
   step('a background tab left behind by a dead worker closes on the next wake');
 
-  // New files with the old manifest: a tab opened after a code change but before pressing Reload.
-  // The panel is blocked, and the chip must survive that and say what to do.
   const staleDir = mkdtempSync(join(tmpdir(), 'drops-e2e-stale-'));
   const staleExt = join(staleDir, 'ext');
   cpSync(ext, staleExt, { recursive: true });

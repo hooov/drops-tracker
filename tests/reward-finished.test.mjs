@@ -1,9 +1,4 @@
-// A reward campaign finishing while its tab is open (2026-11-23, GTAVI's sixth day, read from the
-// extension's own stored checks). For the two checks after Twitch's session ended the verdict was
-// "Earning" on no channel: the panel said "Minutes are rising from a stream outside this browser",
-// the toolbar showed another campaign's percentage in green, and then "Not earning". Nothing said
-// it was finished. Each poll below is one stored check, at its own time, with the names replaced:
-// foxtrot is the reward channel (in the background), echo_247 a channel with no Drops in front.
+// NOTE: GTAVI's sixth day, read from stored checks: for two checks after Twitch's session ended the verdict was "Earning" on no channel, then "Not earning", and nothing said it was finished; foxtrot is the reward channel behind, echo_247 a no-Drops channel in front, seen 2026-11-23
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,13 +17,12 @@ const listed = JSON.parse(readFileSync(new URL('./fixtures/channel-campaigns-202
 const DVD = '2283245e-d15c-11f1-8cdd-0a58a9feac02';
 const ULTIMATE = 'c7e4cd08-d18f-11f1-a716-0a58a9feac02';
 const IGUANA = '8aada31e-d18c-11f1-a5bd-0a58a9feac02';
-const WINDOW_END = 1795554461000; // As stored: the sixth day's window.
+const WINDOW_END = 1795554461000;
 const FINISHED = 'Campaign finished';
 const DETAIL = `You have earned every watch reward in ${GTA.name}.`;
 const at = (clock) => Date.parse(`2026-11-23T${clock}Z`);
 const CLAIMED = [DVD, ULTIMATE].map((groupId) => ({ campaignId: GTA.id, groupId, endAt: Date.parse(GTA.endAt), at: at('22:06:57') }));
 
-// dvd: the group's minutes, or null once it left the reward inventory. total: the session's number.
 const CAPTURED = [
   { t: '22:04:56', dvd: 57, total: 1321 },
   { t: '22:05:56', dvd: 58, total: 1322 },
@@ -41,7 +35,6 @@ const CAPTURED = [
   { t: '22:09:56', dvd: null, total: null, owned: true, claimed: CLAIMED },
 ];
 
-// Another game's drop, part done and not being watched, as it was in the capture (42 of 60).
 const otherGame = (minutes) => ({
   id: 'other-campaign', name: 'Other Game Drops', status: 'ACTIVE', startAt: '2026-11-20T00:00:00Z', endAt: '2026-12-11T00:00:00Z',
   game: { name: 'Other Game' }, imageURL: null, self: { isAccountConnected: true },
@@ -51,7 +44,7 @@ const otherGame = (minutes) => ({
 function twitchAt({ dvd, total, owned = false, other = 42, grants = 5, live = true, invFails = false, echoEarns = false, pad = false, extra = false, sessionDrop = DVD, dismissed = false, echoLive = true, echoSession = null }) {
   const inv = structuredClone(invFx);
   const list = inv.data.currentUser.inventory.viewerRewardDropCampaignsInProgress;
-  list.splice(0, 1); // The channel badge of that capture: not part of this one.
+  list.splice(0, 1);
   if (dvd == null) list.splice(0, 1);
   else {
     const self = list[0].rewardGroups.find((g) => g.id === DVD).self;
@@ -92,19 +85,16 @@ async function run(polls, from) {
     const streams = p.echoClosed ? [] : [{ tabId: 1, login: 'echo_247', channel: snap.channels.echo_247, tab: {}, player: { ...player, hidden: false } }];
     if (p.home) streams.push({ tabId: 3, login: null, channel: null, tab: {}, player: null });
     if (!p.closed) streams.push({ tabId: 2, login: 'foxtrot', channel: snap.channels.foxtrot, tab: {}, player: { ...player, hidden: true } });
-    // error: the poll failed with that kind. accountChanged: the sign-in is not the last poll's.
     const answers = p.error ? { error: { kind: p.error, message: 'x' } } : { ...snap, dayRewards: [], claimedGroups: p.claimed || [], streams };
     const obs = { ...answers, ...(p.accountChanged ? { accountChanged: true } : {}) };
     const prev = s;
     s = update(s, obs, now);
-    // As storage holds it between checks: nothing may depend on an object staying alive.
     s = JSON.parse(JSON.stringify(s));
     out.push({ t: p.t, s, now, fired: events(prev, s, now) });
   }
   return out;
 }
 
-/** Everything a user can see. */
 const views = ({ s, now }) => ({
   headline: verdictText(s, now)[0],
   detail: verdictText(s, now)[1],
@@ -159,7 +149,6 @@ test('no proof, no claim: gone from the inventory without being claimed is not f
   assert.ok(polls.every((p) => p.s.streams[1].channelState !== 'finished'));
   assert.ok(polls.every((p) => p.s.verdict.rewardDone !== true));
   assert.deepEqual(earned(polls), []);
-  // One group short of claimed.
   const short = await run(CAPTURED.map((p) => ({ ...p, owned: false, claimed: p.claimed && p.claimed.slice(0, 1) })));
   assert.deepEqual(earned(short), []);
 });
@@ -171,15 +160,14 @@ test('proof that arrives late still says it, once', async () => {
   assert.equal(earned(polls).length, 1);
 });
 
-test('a claimed flag while the reward inventory still counts it is not finished', async () => {
-  // A stale flag: another account's, say. Rising minutes win, as everywhere else.
+test('a claimed flag (stale, say another account\'s) while the reward inventory still counts it is not finished: rising minutes win', async () => {
   const polls = await run(CAPTURED.slice(0, 3).map((p) => ({ ...p, owned: true, claimed: CLAIMED })));
   assert.ok(polls.every((p) => p.s.streams[1].channelState === 'reward'));
   assert.deepEqual(earned(polls), []);
 });
 
 test('the same with today\'s drop done and the next day still to come', async () => {
-  // Day five as stored on 2026-11-23: 60 of 60, 5 of 6 granted, nothing in progress until tomorrow.
+  // NOTE: day five as stored: 60 of 60, 5 of 6 granted, nothing in progress until tomorrow, seen 2026-11-23
   const polls = await run(CAPTURED.slice(0, 3).map((p) => ({ ...p, dvd: 60, total: null, owned: true, claimed: CLAIMED })));
   assert.ok(polls.every((p) => p.s.streams[1].channelState === 'reward'));
   assert.deepEqual(earned(polls), []);
@@ -200,14 +188,12 @@ test('a failed reward inventory says nothing about leaving it', async () => {
 });
 
 test('the reward inventory call failing as the session ends: the last good answer already left it out', async () => {
-  // That call fails on about half of real polls.
   for (const t of ['22:07:24', '22:07:56', '22:08:56']) {
     const polls = await run(CAPTURED.map((p) => ({ ...p, invFails: p.t === t })));
     const v = views(byTime(polls, '22:07:56'));
     assert.deepEqual([v.headline, v.detail], [FINISHED, DETAIL], t);
     assert.equal(earned(polls).length, 1, t);
   }
-  // Failing since before it left: the last good answer still lists it, and later there is none.
   const never = await run(CAPTURED.map((p, i) => ({ ...p, invFails: i >= 3 })));
   assert.deepEqual(earned(never), []);
 });
@@ -219,18 +205,14 @@ test('the highlight dismissed, so only ChannelDropsCampaigns lists it: the same'
   assert.equal(earned(polls).length, 1);
 });
 
-// Later: another tab earning its own drop, with the finished tab still open.
 const LATER = [1, 2, 3, 4].map((i) => ({ ...CAPTURED.at(-1), t: `22:1${i}:56`, echoEarns: true, other: 42 + i, echoSession: 42 + i }));
 
 test('another tab that was earning since stops: its own story, not the finished campaign\'s', async () => {
   const after = (over) => ['22:15:56', '22:16:56', '22:17:56', '22:18:56'].map((t) => ({ ...CAPTURED.at(-1), t, other: 46, ...over }));
-  // Its channel changed game while the session keeps naming it.
   const game = await run([...CAPTURED, ...LATER, ...after({ echoSession: 46 })]);
   assert.equal(views(byTime(game, '22:13:56')).headline, 'Earning on echo_247');
   assert.equal(views(game.at(-1)).headline, 'Stopped earning');
   assert.equal(views(game.at(-1)).warning?.title, 'Stopped earning Drops');
-  // The session gone with it: offline, or a game with no Drops. The finished tab is not the one that
-  // was earning, and only that one can make stopping a good outcome.
   for (const over of [{ echoEarns: true, echoLive: false }, {}]) {
     const polls = await run([...CAPTURED, ...LATER, ...after(over)]);
     const v = views(polls.at(-1));
@@ -240,7 +222,6 @@ test('another tab that was earning since stops: its own story, not the finished 
 });
 
 test('which channel was earning is not known: a finished tab still means done, beside a Twitch page with no channel', async () => {
-  // State saved by an older version, with the session already gone.
   const { s } = (await run([...CAPTURED, ...LATER])).at(-1);
   const old = { ...s, session: null, lastGainLogin: undefined };
   for (const saved of [old, { ...old, lastGainLogin: null }]) {
@@ -250,7 +231,6 @@ test('which channel was earning is not known: a finished tab still means done, b
 });
 
 test('finishing with a tab open that could earn earlier and no longer can: finished, not "Stopped earning"', async () => {
-  // echo_247 could earn before Foxtrot was credited, and went offline with its tab left open.
   const before = ['22:01:56', '22:02:56'].map((t) => ({ ...CAPTURED[0], t, dvd: 55, total: 1319, echoEarns: true }));
   const polls = await run([...before, ...CAPTURED.map((p) => ({ ...p, echoEarns: true, echoLive: false }))]);
   for (const t of ['22:07:56', '22:08:56', '22:09:56']) {
@@ -263,7 +243,6 @@ test('another tab that was earning is left, finished tab open: says which one wa
   const left = ['22:15:56', '22:16:56'].map((t) => ({ ...CAPTURED.at(-1), t, other: 46, echoClosed: true }));
   const polls = await run([...CAPTURED, ...LATER, ...left]);
   assert.match(views(polls.at(-1)).detail, /You left echo_247/);
-  // The same for one that could earn and never did.
   const idle = ['22:10:56', '22:11:56'].map((t) => ({ ...CAPTURED.at(-1), t, echoEarns: true }));
   const never = await run([...CAPTURED, ...idle, { ...CAPTURED.at(-1), t: '22:12:56', echoClosed: true }]);
   assert.match(views(never.at(-1)).detail, /You left echo_247/);
@@ -279,13 +258,11 @@ test('minutes rising after it: earning again, and from outside this browser stil
 });
 
 test('a gain from elsewhere just before it finished keeps saying earning', async () => {
-  // Other Game rises on another device in the same checks, so the last minute was not foxtrot's.
   const polls = await run(CAPTURED.map((p, i) => ({ ...p, other: i >= 6 ? 43 : 42 })).slice(0, 8));
   assert.equal(views(polls.at(-1)).headline, 'Earning');
 });
 
 test('another drop rising on the finished channel: earning, through quiet checks and once its session goes', async () => {
-  // The finish is older than that gain, so it says nothing about it.
   const rises = [['22:10:56', 5], ['22:11:56', 6], ['22:12:56', 6]].map(([t, total]) => ({ ...CAPTURED.at(-1), t, total, sessionDrop: 'extra-drop', extra: true }));
   const polls = await run([...CAPTURED.map((p) => ({ ...p, extra: true })), ...rises, { ...CAPTURED.at(-1), t: '22:13:26', extra: true }]);
   for (const t of ['22:11:56', '22:12:56', '22:13:26']) assert.equal(byTime(polls, t).s.verdict.code, 'earning', t);
@@ -310,7 +287,6 @@ test('the channel goes offline after: offline, not finished', async () => {
 test('announced only once Twitch\'s session has let go of it', async () => {
   const polls = await run(CAPTURED);
   assert.deepEqual(polls.filter((p) => earned([p]).length).map((p) => p.t), ['22:07:56']);
-  // The session reading a number under the requirement still lists it as a drop in progress.
   const under = await run(CAPTURED.map((p, i) => (i < 4 ? p : { ...p, total: 30, claimed: CLAIMED })));
   assert.deepEqual(earned(under), []);
 });
@@ -336,13 +312,12 @@ test('counting again after it: the headline goes, and it is not announced a seco
   assert.equal(earned(polls).length, 1);
 });
 
-// Replayed 2026-11-24, not captured: the last account was counting it, the new one finished it long ago.
+// NOTE: replayed, not captured: the last account was counting it, the new one finished it long ago, seen 2026-11-24
 test('another account signs in having finished it long ago: nothing is announced to them', async () => {
   const theirs = { dvd: null, total: null, owned: true, claimed: CLAIMED };
   const rest = ['22:08:56', '22:09:56', '22:10:56'].map((t) => ({ t, ...theirs }));
   for (const [name, between] of [
     ['straight after', [{ t: '22:06:51', ...theirs, accountChanged: true }]],
-    // Its failed answer must not leave the last account's held one to count again from.
     ['their first reward answer failing', [{ t: '22:06:51', ...theirs, claimed: [], invFails: true, accountChanged: true }]],
     ['a signed-out poll between', [{ t: '22:06:51', ...theirs, error: 'auth' }, { t: '22:07:56', ...theirs, accountChanged: true }]],
     ['a signed-out poll, then no fingerprint', [{ t: '22:06:51', ...theirs, error: 'auth' }]],

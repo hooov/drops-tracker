@@ -1,10 +1,4 @@
-// Reads a LevelDB folder already loaded into memory, as Chromium writes one for chrome.storage.
-// Reading only, for scripts/read-storage.mjs. Format: LevelDB's doc/log_format.md and
-// doc/table_format.md, snappy's format_description.txt.
-// Every checksum is verified, and anything damaged, missing or not understood throws Unreadable: a
-// key that looks absent because a file was half copied would read as "no minutes". The one
-// exception is the end of the live log, which a running browser is always in the middle of.
-
+/** Thrown for any damaged, missing or not understood file: a half-copied key must not read as "no minutes". */
 export class Unreadable extends Error {
   constructor(message) {
     super(message);
@@ -18,19 +12,19 @@ const crcTable = Array.from({ length: 256 }, (_, n) => {
   return c >>> 0;
 });
 
+/** CRC-32C (Castagnoli) of a buffer. */
 export function crc32c(buf) {
   let c = 0xffffffff;
   for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }
 
-// LevelDB stores a checksum rotated and offset, since checksummed data can hold checksums.
+// NOTE: LevelDB stores checksums rotated and offset (https://github.com/google/leveldb/blob/main/doc/log_format.md)
 const masked = (buf) => {
   const c = crc32c(buf);
   return (((c >>> 15) | (c << 17)) + 0xa282ead8) >>> 0;
 };
 
-/** A cursor whose every read is bounds checked. */
 function reader(buf, what) {
   let at = 0;
   const need = (n) => {
@@ -64,6 +58,7 @@ function reader(buf, what) {
   return self;
 }
 
+/** Decompresses a snappy block (https://github.com/google/snappy/blob/main/format_description.txt), throwing Unreadable on any inconsistency. */
 export function snappy(buf) {
   const r = reader(buf, 'a compressed block');
   const size = r.varint();
@@ -91,7 +86,8 @@ export function snappy(buf) {
       offset = (tag & 3) === 2 ? r.u16() : r.u32();
     }
     if (offset === 0 || offset > n || n + length > size) throw new Unreadable('a compressed block copies from outside itself');
-    for (let i = 0; i < length; i++, n++) out[n] = out[n - offset]; // Byte by byte: copies may overlap.
+    // NOTE: byte by byte, copies may overlap (https://github.com/google/snappy/blob/main/format_description.txt)
+    for (let i = 0; i < length; i++, n++) out[n] = out[n - offset];
   }
   if (n !== size) throw new Unreadable('a compressed block is shorter than it says');
   return out;
@@ -104,11 +100,6 @@ const FIRST = 2;
 const MIDDLE = 3;
 const LAST = 4;
 
-/**
- * The records of a log or manifest file. tail: whether an unfinished write was dropped from its
- * end. Only a record the file itself is too short for counts as that, or zeros to the end of the
- * file; a full-length record with a wrong checksum counts only when nothing but it follows.
- */
 function logRecords(buf, what) {
   const records = [];
   let parts = null;
@@ -116,7 +107,7 @@ function logRecords(buf, what) {
   const zeros = (from) => buf.subarray(from).every((b) => b === 0);
   while (at < buf.length) {
     const room = BLOCK - (at % BLOCK);
-    if (room < HEADER) { // A block's last few bytes hold no record.
+    if (room < HEADER) {
       at += room;
       continue;
     }
@@ -124,7 +115,6 @@ function logRecords(buf, what) {
     const length = buf.readUInt16LE(at + 4);
     const type = buf[at + 6];
     if (type === 0 && length === 0) {
-      // Space reserved and never written to.
       if (zeros(at)) return { records, tail: parts != null };
       throw new Unreadable(`${what} has an empty record before its end`);
     }
@@ -223,7 +213,6 @@ function tableEntries(buf, what) {
   });
 }
 
-/** Which tables and logs are live, from the manifest's edits. */
 function liveFiles(files) {
   const current = files.CURRENT?.toString('utf8').trim();
   const manifest = current && files[current];
@@ -237,16 +226,16 @@ function liveFiles(files) {
     const r = reader(record, 'the manifest');
     while (!r.done()) {
       const tag = r.varint();
-      if (tag === 1) r.slice(); // Comparator name.
+      if (tag === 1) r.slice();
       else if (tag === 2) log = r.varint();
-      else if (tag === 3 || tag === 4) r.varint(); // Next file number, last sequence.
-      else if (tag === 5) { // Compact pointer: level, key.
+      else if (tag === 3 || tag === 4) r.varint();
+      else if (tag === 5) {
         r.varint();
         r.slice();
       } else if (tag === 6) {
         r.varint();
         tables.delete(r.varint());
-      } else if (tag === 7) { // New file: level, number, size, smallest key, largest key.
+      } else if (tag === 7) {
         r.varint();
         tables.add(r.varint());
         r.varint();
@@ -262,11 +251,7 @@ function liveFiles(files) {
 
 const numberOf = (name) => Number(name.split('.')[0]);
 
-/**
- * files: file name to Buffer. values: each live key's newest value (removed keys are absent).
- * history: every write still stored, oldest first, value null for a removal. tailDropped: an
- * unfinished last write was left out, so the newest value may be one write old.
- */
+/** Reads a LevelDB folder held in memory (files: name to Buffer) into { values, history, tailDropped }: newest value per live key, every stored write oldest first (null value = removal), and whether an unfinished last write was left out. */
 export function readDb(files) {
   const live = liveFiles(files);
   const names = Object.keys(files);
@@ -278,12 +263,12 @@ export function readDb(files) {
   const logs = names.filter((f) => f.endsWith('.log') && (numberOf(f) >= live.log || (live.previousLog && numberOf(f) === live.previousLog)))
     .sort((a, b) => numberOf(a) - numberOf(b));
   if (!logs.some((f) => numberOf(f) === live.log)) throw new Unreadable(`log ${live.log} is missing`);
-  const writes = new Map(); // By sequence number: no write is listed twice.
+  const writes = new Map();
   for (const name of tables) for (const e of tableEntries(files[name], name)) writes.set(e.seq, e);
   let tailDropped = false;
   for (const [i, name] of logs.entries()) {
     const { entries, tail } = logEntries(files[name], name);
-    // Only the newest log can still be being written.
+    // NOTE: only the newest log can still be mid-write in a running browser; seen 2026-11-23
     if (tail && i < logs.length - 1) throw new Unreadable(`${name} is cut short`);
     tailDropped ||= tail;
     for (const e of entries) writes.set(e.seq, e);

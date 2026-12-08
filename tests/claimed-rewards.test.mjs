@@ -1,9 +1,4 @@
-// A channel whose only campaigns are finished reward campaigns read "Not counting yet", "It may need
-// your game account linked" (drops-tracker#17, captured 2026-11-23). Night Out's watch group lists a
-// POOL reward, the ball; the owned list held neither its ID nor the ID of the badge it became, so
-// "every listed reward is owned" could never be true, while all nine Evolutions rewards (BADGE)
-// were owned. What says it is finished is the answer Twitch's own channel page receives
-// (DropChannelCampaignsProgress): CLAIMED, 3 of 3. Without that answer, nothing can tell.
+// NOTE: a POOL reward's ID never appears in the owned list, so only DropChannelCampaignsProgress (CLAIMED, 3 of 3) can say a campaign is finished, hooov/drops-tracker#17
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,7 +18,6 @@ const BALL = NIGHT.rewardGroups[0];
 const progressItem = (list = fx.progress) => ({ data: { channelDropCampaignsProgress: structuredClone(list) } });
 const claimedFrom = (item = progressItem(), now = T0) => mergeClaimedGroups([], parseClaimedGroups(item), now);
 
-/** Polls through the real client and tracker, as the extension makes them. */
 async function poll({ owned = fx.owned, list = fx.list, claimed = [], polls = 6, session = null, groups = [], inFront = true } = {}) {
   let s;
   const seen = [];
@@ -96,7 +90,6 @@ test('a channel just opened still waits for its page\'s answer before saying it 
 });
 
 test('not started, not claimed: never finished', async () => {
-  // Neither campaign begun, as the page would answer for a new viewer: nothing owned or claimed.
   const fresh = structuredClone(fx.progress);
   for (const g of fresh.flatMap((c) => c.rewardGroups)) g.self = { status: 'IN_PROGRESS', currentMinutesWatched: 0, grantCount: 0 };
   const claimed = claimedFrom(progressItem(fresh));
@@ -107,7 +100,6 @@ test('not started, not claimed: never finished', async () => {
 test('one group short of claimed: not finished', async () => {
   const claimed = claimedFrom().filter((x) => x.groupId !== BALL.id);
   assert.equal((await poll({ claimed })).s.streams[0].channelState, 'reward_unproven');
-  // The other way round: nothing owned, Evolutions claimed but for one group.
   const short = claimedFrom().filter((x) => x.groupId !== EVO.rewardGroups[4].id);
   assert.equal((await poll({ owned: [], claimed: short })).s.streams[0].channelState, 'reward_unproven');
   assert.equal((await poll({ owned: [], claimed: claimedFrom() })).s.streams[0].channelState, 'finished', 'all ten claimed, none owned');
@@ -119,8 +111,7 @@ test('owned and claimed add up across one campaign\'s groups', async () => {
   assert.equal((await poll({ owned: half, claimed: rest })).s.streams[0].channelState, 'finished');
 });
 
-test('minutes rising win over a claimed flag', async () => {
-  // A stale flag (another account signed in): the session counts this group, so it is not finished.
+test('minutes rising win over a stale claimed flag (another account signed in)', async () => {
   const session = (i) => ({ channel: { name: 'alphatv', displayName: 'AlphaTV' }, dropID: BALL.id, currentMinutesWatched: 3 + i, requiredMinutesWatched: 20 });
   const { s } = await poll({ claimed: claimedFrom(), session });
   assert.equal(s.streams[0].channelState, 'reward');
@@ -147,7 +138,7 @@ test('a reward campaign that names a game keeps the linking hint, and a claimed 
 });
 
 test('GTAVI as the highlight answer gives it, its chest a POOL too: never linking', async () => {
-  // Captured 2026-11-19 (game "Special Events"). Reading no progress here is inferred, not captured.
+  // NOTE: captured under game "Special Events"; reading no progress here is inferred, not captured, seen 2026-11-19
   const gta = JSON.parse(readFileSync(new URL('./fixtures/reward-campaign-2026-11-19.json', import.meta.url))).channel;
   const now = Date.parse('2026-11-23T11:30:00Z');
   const answer = (o) => ({
@@ -174,7 +165,6 @@ test('parse: claimed watch groups only, IDs and end date only', () => {
   assert.deepEqual(claimed.find((x) => x.groupId === BALL.id), { campaignId: NIGHT.id, groupId: BALL.id, endAt: Date.parse(NIGHT.endAt) });
   const kept = JSON.stringify(claimed);
   for (const word of ['grantCount', 'minutes', 'CLAIMED', 'Gastly']) assert.equal(kept.includes(word), false, word);
-  // The day names are unchanged by any of it: single-reward groups are still not kept there.
   assert.deepEqual(parseDayRewards(progressItem()), []);
 });
 

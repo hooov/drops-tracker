@@ -1,17 +1,3 @@
-// Prints what this extension has stored in your own browser: each open stream's state, the reward
-// IDs Twitch says you own, the day rewards, and how many minutes Twitch credited per unbroken run.
-// For when Copy debug info is not enough (it leaves the owned IDs out) or not at hand.
-// Run: npm run storage -- [--hook-since 2026-11-22T22:52Z] [--polls] [--compare bundle.json]
-//   --hook-since  when the page hook went live, which storage does not say. Runs are split there.
-//   --polls       also list every check still stored, oldest first (storage keeps a few hours).
-//   --compare     a saved Copy debug info bundle to check this against. Exit 1 if they differ.
-//   --id, --user-data, --profile  if the browser is not Brave's default profile on Windows, or the
-//                 extension is not this checkout loaded unpacked.
-// It opens one folder, `Local Extension Settings/<this extension's ID>`, copies it to a temp
-// folder, reads the copy and deletes it. It never writes to the profile, opens no other file in it,
-// uses no login and sends nothing. The output holds your channels: keep it out of the repo.
-// Copying while the browser runs can catch a file half written. That prints "unreadable" (exit 2),
-// never an empty result.
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -23,8 +9,8 @@ import { readDb, Unreadable } from './leveldb.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const COPY_TRIES = 3;
-const RUN_MINUTES = 20; // Fewer says nothing about a rate.
-const MAX_UNKNOWN = 1; // Unknown minutes in a row that still leave a run unbroken.
+const RUN_MINUTES = 20;
+const MAX_UNKNOWN = 1;
 
 const iso = (ms) => `${new Date(ms).toISOString().slice(0, 19)}Z`;
 const minuteOf = (m) => iso(m * 60000).slice(0, 16).replace('T', ' ');
@@ -57,7 +43,6 @@ function readCopy(src) {
         throw new Unreadable(`${f} could not be copied`);
       }
     }
-    // The live log only ever grows. Any other change means the copy spans two states.
     const after = listing(src);
     if (!isDeepStrictEqual(names, after)) throw new Unreadable('the browser changed its files during the copy');
     for (const f of names.filter((x) => x.startsWith('MANIFEST') || x === 'CURRENT')) {
@@ -88,7 +73,6 @@ function parse(key, text) {
   }
 }
 
-/** Minutes, credited minutes and the longest stretch with none, over rows in order. */
 function tally(rows) {
   let flat = 0;
   let longestFlat = 0;
@@ -118,7 +102,7 @@ export function creditedRuns(minuteLog, hookSince) {
     open = null;
   };
   for (const r of Array.isArray(minuteLog) ? minuteLog : []) {
-    if (!r || r.x) continue; // Unknown: the gap it leaves is counted at the next row.
+    if (!r || r.x) continue;
     if (!r.cr) {
       close();
       continue;
@@ -253,17 +237,13 @@ export function compareBundle(history, bundle) {
     lines.push(`state at the bundle's check: ${fields.length - off.length} of ${fields.length} fields the same${off.length ? `, different: ${off.join(', ')}` : ''}`);
   }
 
-  // Any stored version of the log may still hold a row: the newest has dropped its oldest ones, and
-  // a minute's row can be replaced within that minute.
   const logs = versions('minuteLog').map((v) => new Map(v.value.map((r) => [r.m, r])));
   const oldest = logs.flatMap((l) => [...l.keys()]).reduce((a, b) => Math.min(a, b), Infinity);
   const rows = Array.isArray(bundle.minuteLog) ? bundle.minuteLog : [];
-  // Only a full log drops its oldest rows, so a shorter one missing a row is a difference.
   const wasFull = logs.some((l) => l.size >= LOG_MAX);
   const inRange = rows.filter((r) => !wasFull || r.m >= oldest);
   const pushedOut = rows.length - inRange.length;
   const isSame = (r) => logs.some((l) => isDeepStrictEqual(l.get(r.m), r));
-  // A second check in the minute the bundle was copied replaces that minute's row (addMinute).
   const newest = inRange[inRange.length - 1];
   const replaced = newest && !isSame(newest) && logs.some((l) => l.has(newest.m));
   const compared = replaced ? inRange.slice(0, -1) : inRange;
@@ -278,7 +258,6 @@ export function compareBundle(history, bundle) {
 
   const days = versions('dayRewards');
   const daysSame = days.some((v) => isDeepStrictEqual(v.value, bundle.dayRewards)) || (!days.length && !bundle.dayRewards?.length);
-  // With the bundle's check gone, its day rewards may have been replaced since as well.
   if (!daysSame && !poll) blank = true;
   else bad ||= !daysSame;
   lines.push(`dayRewards: ${daysSame ? 'the same' : poll ? 'different' : 'that version is no longer stored, so they are not compared'}`);
@@ -286,6 +265,11 @@ export function compareBundle(history, bundle) {
 }
 
 function main() {
+  // NOTE: options as in CONTRIBUTING.md: npm run storage -- [--hook-since 2026-11-22T22:52Z] [--polls] [--compare bundle.json]
+  // --hook-since: when the page hook went live (storage does not say); runs are split there.
+  // --polls: also list every stored check, oldest first. --compare: a saved Copy debug info bundle; exit 1 if it differs.
+  // --id, --user-data, --profile: for a browser that is not Brave's default profile on Windows, or an extension that is not this checkout unpacked.
+  // Opens a copy of one folder only, never writes to the profile; unreadable copies exit 2. Output holds channels: keep it out of the repo. seen 2026-11-23
   const { values: args } = parseArgs({ options: {
     'hook-since': { type: 'string' },
     polls: { type: 'boolean' },
@@ -300,7 +284,7 @@ function main() {
   if (!/^[a-p]{32}$/.test(id)) throw new Error('--id is not an extension ID');
   if (/[\\/]|^\.\.?$/.test(args.profile)) throw new Error('--profile is a folder name, such as Default');
   const userData = args['user-data'] ?? join(homedir(), 'AppData', 'Local', 'BraveSoftware', 'Brave-Browser', 'User Data');
-  // PowerShell saves text with a byte order mark (U+FEFF), which JSON does not allow.
+  // NOTE: PowerShell saves text with a byte order mark (U+FEFF), which JSON does not allow; seen 2026-11-23
   const text = args.compare ? readFileSync(args.compare, 'utf8') : null;
   const bundle = text == null ? null : JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 

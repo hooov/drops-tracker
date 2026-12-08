@@ -1,9 +1,4 @@
-// A watch campaign DropsHighlightService_AvailableDrops leaves out without its highlight being
-// dismissed (2026-11-22, an Old School RuneScape channel: "RuneScape Bones", 60 min). The highlight
-// answer listed only the sub-only campaign, so the channel read "Sub drops only" and My Drops was
-// empty while Inventory and the session had RuneScape Bones rising on it. ChannelDropsCampaigns
-// lists the watch campaign, its group's categories naming the game the stream is in.
-// Placeholders: charlie is that channel, echo_247 a second tab with no drops.
+// NOTE: DropsHighlightService_AvailableDrops left out a watch campaign (RuneScape Bones, 60 min) without it being dismissed, so the channel read "Sub drops only" while Inventory and the session had it rising; ChannelDropsCampaigns lists it; charlie is that channel, echo_247 a second tab with no drops, seen 2026-11-22
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -22,14 +17,7 @@ const json = (body) => ({ status: 200, ok: true, json: async () => body });
 
 const BONES_REWARD = 'daa5f04b-e34f-11f1-976b-0a58a9feac02';
 
-/**
- * One poll's Twitch. minutes: RuneScape Bones in Inventory and the session. game: the stream's
- * category. claimed: Bones claimed, still listed. gone: Bones out of Inventory's in-progress list;
- * owned: its reward among the earned ones (assumed ID match, see the fixture). noSession: the
- * session answers null. cdc: a ChannelDropsCampaigns answer in place of the captured one.
- */
-// A made-up game campaign for echo_247 (not captured), shaped from the captured answers, so a
-// second tab can earn: "Echo Crate", 120 minutes, in Inventory, the highlight and the channel's list.
+// NOTE: "Echo Crate" (120 minutes) is a made-up campaign for echo_247, shaped from the captured answers so a second tab can earn, not captured, seen 2026-11-22
 const E_CAMPAIGN = 'e0000000-0000-4000-8000-000000000001';
 const E_DROP = 'e0000000-0000-4000-8000-000000000002';
 const E_REWARD = 'e0000000-0000-4000-8000-000000000003';
@@ -55,8 +43,6 @@ function echoCampaign(minutes) {
   return { inventory, listed, highlight, session };
 }
 
-// echoMinutes: echo_247 has the made-up campaign at that many minutes. echoSession: Twitch's
-// session names echo_247 (and not charlie). echoLive: echo_247's stream is up.
 function twitchAt({ minutes, echo, game, claimed = false, gone = false, owned = gone, noSession = false, cdc = fx.channelCampaigns, noBroadcastSettings = false, endAt, echoMinutes = null, echoSession = false, echoLive = true }) {
   const theirs = echoMinutes != null ? echoCampaign(echoMinutes) : null;
   const overlay = structuredClone(fx.overlay);
@@ -64,7 +50,6 @@ function twitchAt({ minutes, echo, game, claimed = false, gone = false, owned = 
   if (noBroadcastSettings) delete overlay.data.user.broadcastSettings;
   const campaign = structuredClone(fx.inventory);
   campaign.timeBasedDrops[0].self.currentMinutesWatched = minutes;
-  // endAt: the campaign and its drop ending then, in Inventory and the channel's list.
   if (endAt) {
     campaign.endAt = endAt;
     campaign.timeBasedDrops[0].endAt = endAt;
@@ -94,13 +79,11 @@ async function run(steps) {
   const said = [];
   for (const [i, step] of steps.entries()) {
     const t = START + i * MIN;
-    // noTab: charlie's tab closed this poll.
     const logins = [...(step.noTab ? [] : [fx.login]), ...(step.echo ? ['echo_247'] : [])];
     const snap = await fetchSnapshot('tok', logins, twitchAt(step), {}, { askRewards: true, now: t });
     const player = (base) => ({ hasVideo: true, paused: false, ended: false, readyState: 4, currentTime: base + i * 60 });
     const streams = step.noTab ? [] : [{ tabId: 1, login: fx.login, channel: snap.channels[fx.login], tab: {}, player: player(100) }];
     if (step.echo) streams.push({ tabId: 2, login: 'echo_247', channel: snap.channels.echo_247, tab: {}, player: { ...player(500), hidden: true } });
-    // error: the poll failed with that kind. accountChanged: the sign-in is not the last poll's.
     const obs = step.error ? { error: { kind: step.error, message: 'x' } } : { campaigns: snap.campaigns, rewards: snap.rewards, session: snap.session, sessions: snap.sessions, rewardGroups: snap.rewardGroups, streams };
     const next = update(s, { ...obs, ...(step.accountChanged ? { accountChanged: true } : {}) }, t);
     const evs = events(s, next, t);
@@ -144,7 +127,6 @@ test('RuneScape Bones rising: tracked on its channel, not "Sub drops only"', asy
   assert.equal(v.headline, 'Earning on Charlie');
   assert.deepEqual(v.drops, ['RuneScape Bones']);
   assert.deepEqual(v.dropsEcho, ['RuneScape Bones'], 'the second tab lists what the open channel can earn');
-  // 6 of 60 minutes.
   assert.deepEqual([v.chip.pct, v.chip.tone, v.chipEcho.pct], [10, 'ok', 10]);
   assert.equal(v.toolbar, '10% #067647');
   assert.deepEqual(v.badgesTab, ['No badge drops on this channel.'], 'a game drop, not a channel badge');
@@ -161,13 +143,9 @@ test('RuneScape Bones flat: a stall, not "Sub drops only"', async () => {
   assert.equal(v.chip.tone, 'bad');
 });
 
-// The widened gate must not turn a finished drop into a false stall (why it was narrow before).
-test('RuneScape Bones earned: done, never a stall', async () => {
+test('RuneScape Bones earned: done, never a stall (the widened gate must not turn a finished drop into a false stall)', async () => {
   const toSixty = steps(4, (i) => ({ minutes: 57 + i }));
-  // Leaving Inventory at 60 of 60 is the likely-earned case too (leftDrops, 2026-11-22): one notice,
-  // since a BADGE reward has no claim step. Until then this test expected silence. Claimed straight
-  // from in progress, with no claim step seen, is the same: a BADGE drop Twitch kept listing as
-  // claimed would look like this (not captured). Not while the session at 60 still lists it.
+  // NOTE: leaving Inventory at 60 of 60, or claimed straight from in progress with no claim step seen, is likely earned: one notice, since a BADGE reward has no claim step; not captured, seen 2026-11-22
   for (const [name, after, notice] of [
     ['claimed, still listed', { minutes: 60, claimed: true }, ['earned']],
     ['gone from Inventory, reward earned', { minutes: 60, gone: true }, ['earned']],
@@ -178,16 +156,11 @@ test('RuneScape Bones earned: done, never a stall', async () => {
     const v = views(s, now);
     if (process.env.PRINT === '1') console.log(name, JSON.stringify({ ...v, fired }, null, 1));
     assert.deepEqual([v.verdict, v.warning, v.toolbar, v.chip.tone, fired], ['idle', null, ' #667085', 'idle', notice], name);
-    // With no session and the reward not among the earned ones, only its leaving Inventory at its
-    // requirement says it is earned; before leftDrops it read "not started counting".
     assert.equal(v.states, 'charlie:finished', name);
   }
 });
 
-// The real case (Tyler, 2026-11-22, confirmed granted): Bones read 59 of 60 at 18:58 UTC, and at
-// the next poll it was in no list at all, with nothing said. Its reward is a BADGE, so there is
-// no claim step and the claim reminder never fires. Within LEFT_NEAR_MINUTES of the requirement,
-// leaving every list reads as likely earned: a panel line and one notification, no warning.
+// NOTE: Bones read 59 of 60 at 18:58 UTC and next poll was in no list, confirmed granted; a BADGE reward has no claim step, so leaving every list near the requirement reads as likely earned (LEFT_NEAR_MINUTES), seen 2026-11-22
 test('Bones at 59 of 60, then gone from every list: likely earned, said once', async () => {
   const toFiftyNine = steps(3, (i) => ({ minutes: 57 + i }));
   for (const [name, after] of [
@@ -199,7 +172,6 @@ test('Bones at 59 of 60, then gone from every list: likely earned, said once', a
     if (process.env.PRINT === '1') console.log(name, JSON.stringify({ ...v, fired }, null, 1));
     assert.deepEqual(fired, ['earned'], `${name}: one notification`);
     assert.equal(said[0].title, 'Drop likely earned', name);
-    // The result first, and why 59 is not a miss: "last read 59 of 60 ... probably" read as one short.
     assert.equal(said[0].message, "RuneScape Bones is probably earned: it left Twitch's in-progress list at 59 of 60 minutes, and Twitch can remove a finished drop before it shows the last minute.", name);
     const line = "Charlie's RuneScape Bones is probably earned: it left Twitch's in-progress list at 59 of 60 minutes, and Twitch can remove a finished drop before it shows the last minute. Your Drops inventory on Twitch shows whether you have it.";
     assert.equal(v.states, 'charlie:finished echo_247:no_drops', `${name}: not "Not counting yet"`);
@@ -207,17 +179,13 @@ test('Bones at 59 of 60, then gone from every list: likely earned, said once', a
     assert.equal(v.headline, 'Drop likely earned', name);
     assert.equal(v.line, line, name);
     assert.equal(chipView(s, now, fx.login).title, line, `${name}: chip title`);
-    // Done: not re-listed as a drop that has not started.
     assert.deepEqual([v.drops, v.dropsEcho, s.upcoming], [[], [], []], name);
-    // My Drops keeps a card for it on its own channel and in the toolbar popup, never on the other tab.
     const card = { id: `left:${s.leftDrops[0].id}`, name: 'RuneScape Bones', campaignId: s.leftDrops[0].campaignId, game: 'Charlie', image: null, required: 60, read: 59, likely: true };
     assert.deepEqual([leftCards(s, fx.login), leftCards(s, null), leftCards(s, 'echo_247')], [[card], [card], []], name);
   }
 });
 
-// Replayed with made-up polls for the second tab, not captured (2026-11-23): "Drop likely earned"
-// was decided before "Stopped earning" and lasts as long as the campaign, so with the finished tab
-// left open another tab that earned since could go offline with nothing said.
+// NOTE: made-up polls for the second tab, not captured: "Drop likely earned" was decided before "Stopped earning", so another tab going offline said nothing, seen 2026-11-23
 test('a tab that earned since goes offline beside the likely-earned tab: "Stopped earning", then back', async () => {
   const rise = steps(3, (i) => ({ minutes: 57 + i, echo: true, echoMinutes: 10 }));
   const left = { minutes: 59, gone: true, owned: false, echo: true };
@@ -230,10 +198,8 @@ test('a tab that earned since goes offline beside the likely-earned tab: "Stoppe
   assert.equal(v.states, 'charlie:finished echo_247:offline');
   assert.deepEqual([v.headline, v.warning, v.chip.tone], ['Stopped earning', 'Stopped earning Drops', 'warn']);
   assert.deepEqual(fired, ['earned', 'warning'], 'the drop announced once, then one warning');
-  // After LOST_SHOWN_MS the warning settles, and the finished tab's news is what is left to say.
   const later = await run([...rise, ...echoEarns, ...offline(16)]);
   assert.deepEqual([views(later.s, later.now).headline, views(later.s, later.now).warning], ['Drop likely earned', null]);
-  // Closing the tab that was earning is deliberate: no warning, as without a finished tab.
   const closed = await run([...rise, ...echoEarns, ...steps(4, () => ({ ...left, echo: false, noSession: true }))]);
   assert.deepEqual([views(closed.s, closed.now).warning, closed.fired], [null, ['earned']]);
 });
@@ -243,9 +209,7 @@ test('Bones gone from Inventory at 60 of 60: no "before it shows the last minute
   assert.equal(said[0].message, "RuneScape Bones is probably earned: it left Twitch's in-progress list at 60 of 60 minutes.");
 });
 
-// Only Inventory's own answer counts. A drop built from the session (Inventory not listing it)
-// exists only while its tab is open and its lookups answer, so those lapsing is not Twitch's.
-test('a session-built drop at 59 of 60 whose tab closes or lookup fails: not "likely earned"', async () => {
+test('a session-built drop at 59 of 60 whose tab closes or lookup fails: not "likely earned" (only Inventory\'s own answer counts)', async () => {
   const failed = { errors: [{ message: 'service error' }], data: null };
   const toFiftyNine = steps(3, (i) => ({ minutes: 57 + i, gone: true, owned: false }));
   for (const [name, after] of [
@@ -261,7 +225,6 @@ test('a session-built drop at 59 of 60 whose tab closes or lookup fails: not "li
 
 test('gone from every list further from its requirement, or as its campaign ends: never "likely earned"', async () => {
   const far = await run([...steps(3, (i) => ({ minutes: 40 + i })), ...steps(4, () => ({ minutes: 42, gone: true, owned: false, noSession: true }))]);
-  // What else it says then is not this rule's (unmeasured: a drop leaving that far short).
   assert.ok(!far.fired.includes('earned'), 'eighteen minutes short');
   assert.notEqual(far.s.verdict.dropLeft, true);
   const endAt = new Date(START + 3 * MIN).toISOString();
@@ -270,8 +233,7 @@ test('gone from every list further from its requirement, or as its campaign ends
   assert.notEqual(ended.s.verdict.dropLeft, true);
 });
 
-// The real exit took up to four minutes (18:58 to "by 19:02"), so a session still naming Bones
-// for a poll or two after Inventory let go must not lose the transition.
+// NOTE: the real exit took up to four minutes (18:58 to 19:02), so a session still naming Bones after Inventory let go must not lose the transition, seen 2026-11-22
 test('gone from Inventory while the session still names it, then from the session: one notification', async () => {
   const held = { minutes: 59, gone: true, owned: false };
   const { s, fired } = await run([...steps(3, (i) => ({ minutes: 57 + i })), held, held, ...steps(3, () => ({ ...held, noSession: true }))]);
@@ -285,8 +247,7 @@ test('gone, then back in Inventory, then gone again: one notification', async ()
   assert.deepEqual(fired, ['earned']);
 });
 
-// Replayed 2026-11-24, not captured: the last account's drop at 59 of 60 is in no list of the new
-// account's, which read as that drop leaving: "Drop likely earned" to somebody who had not watched.
+// NOTE: replayed, not captured: the last account's drop at 59 of 60 is in no list of the new account's and read as leaving, "Drop likely earned" to somebody who had not watched, seen 2026-11-24
 const fiftyNine = () => steps(3, (i) => ({ minutes: 57 + i }));
 const notTheirs = { minutes: 59, gone: true, owned: false, noSession: true };
 
@@ -294,7 +255,6 @@ test('another account signs in with a drop at 59 of 60: never "likely earned" to
   for (const [name, between] of [
     ['straight after', [{ ...notTheirs, accountChanged: true }]],
     ['a signed-out poll between', [{ ...notTheirs, error: 'auth' }, { ...notTheirs, accountChanged: true }]],
-    // The browser closed in between, so there is no fingerprint to compare with.
     ['a signed-out poll, then no fingerprint', [{ ...notTheirs, error: 'auth' }]],
     ['their own session naming the drop for a poll', [{ ...notTheirs, noSession: false, accountChanged: true }]],
     ['their first poll failing', [{ ...notTheirs, error: 'network', accountChanged: true }]],
@@ -327,8 +287,6 @@ test('the new account finishing the drop itself is still likely earned, and a fa
   }
 });
 
-// Audit 2026-11-22: ChannelDropsCampaigns is the list, so its failing, or the stream's category
-// being unreadable, must not read as the highlight answer's "Sub drops only" while Bones rises.
 test('the channel list failing: unknown with Bones still shown, never "Sub drops only"', async () => {
   const failed = { errors: [{ message: 'service error' }], data: null };
   const { s, now } = await run(steps(4, (i) => ({ minutes: 1 + i, cdc: failed })));
@@ -347,9 +305,7 @@ test('Bones flat with the channel list failing on every other call: still one st
   assert.deepEqual(fired, ['warning'], 'one desktop notification');
 });
 
-// Minutes win over the lists (2026-11-22, point 2): Twitch crediting Bones on an open channel whose
-// lists cannot place it (here the stream reports another category) is earning there, and a hang
-// there afterwards still warns.
+// NOTE: Twitch crediting Bones on an open channel whose lists cannot place it (the stream reports another category) is earning there, and a later hang still warns, seen 2026-11-22
 const OTHER = { id: '509658', displayName: 'Just Chatting', name: 'Just Chatting' };
 
 test('credited where no list places it: earning there, listed, and the mismatch recorded', async () => {
@@ -359,7 +315,6 @@ test('credited where no list places it: earning there, listed, and the mismatch 
   assert.deepEqual([v.verdict, v.warning, v.drops, v.dropsEcho], ['earning', null, ['RuneScape Bones'], ['RuneScape Bones']]);
   assert.deepEqual(fired, []);
   assert.equal(v.headline, 'Earning on Charlie');
-  // 5 of 60 minutes.
   assert.deepEqual([v.chip.pct, v.chip.tone, v.chipEcho.pct, v.chipEcho.tone, v.toolbar], [8, 'ok', 8, 'ok', '8% #067647']);
   assert.deepEqual(s.creditUnlisted.map((x) => [x.login, x.dropId, x.campaignId]), [['charlie', '0cc61e0f-e351-11f1-9433-0a58a9feac02', 'a8ce1281-5c82-4fbe-9a18-3e7d02e1e7b6']]);
 });
@@ -382,9 +337,7 @@ test('placed, then flat with the channel list failing on every other call: still
   assert.deepEqual(fired, ['warning']);
 });
 
-// Twitch credits "while they're live in {Category}": after a game change minutes stop on purpose,
-// and a reload cannot help. Read as a listed campaign leaving the channel: the "may have changed
-// game" message, no "not counting" warning, no reload.
+// NOTE: Twitch credits "while they're live in {Category}", so after a game change minutes stop on purpose and a reload cannot help, seen 2026-11-22
 test('placed, then the stream changes game: no warning, the changed-game message', async () => {
   const LEAGUE = { id: '21779', displayName: 'League of Legends', name: 'League of Legends' };
   const mins = [1, 2, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4];
@@ -392,7 +345,6 @@ test('placed, then the stream changes game: no warning, the changed-game message
   const v = views(s, now);
   assert.equal(v.states, 'charlie:sub_only');
   assert.notEqual(v.verdict, 'stalled');
-  // The one notification a listed campaign leaving the channel gives too, not "Drops not counting".
   assert.deepEqual([fired, v.warning], [['warning'], 'Stopped earning Drops']);
   assert.equal(s.verdict.lost, true);
   assert.match(s.verdict.message, /changed game/);
@@ -450,9 +402,7 @@ test('the stream category unreadable (broadcastSettings gone): unknown, never "S
   assert.deepEqual(v.drops, ['RuneScape Bones']);
 });
 
-// "Get rewards ... while they're live in {Category}" (the sub campaign's earn instructions, same
-// capture): the group's categories are where it can earn, so a stream in another one cannot.
-// game null is Twitch saying the stream has no category, unlike a field gone (test above).
+// NOTE: the group's categories are where it can earn; game null is Twitch saying the stream has no category, unlike a field gone, seen 2026-11-22
 test('the stream in another category, or in none: the omitted campaign is not added', async () => {
   for (const game of [{ id: '509658', displayName: 'Just Chatting', name: 'Just Chatting' }, null]) {
     const snap = await fetchSnapshot('tok', [fx.login], twitchAt({ minutes: 1, game }), {}, { askRewards: false, now: START });

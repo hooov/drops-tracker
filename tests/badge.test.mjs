@@ -7,13 +7,11 @@ import { update } from './invariants.mjs';
 import { chipView, channelFromPath } from '../extension/lib/chip.js';
 import { badgeSections } from '../extension/lib/badges.js';
 
-// Everything here runs the real parser on real answers, then the real tracker on what it returns.
 const fx = JSON.parse(readFileSync(new URL('./fixtures/badge-2026-11-06.json', import.meta.url)));
 const T0 = Date.parse('2026-11-06T19:00:00Z');
 const MIN = 60000;
 const json = (body) => ({ status: 200, ok: true, json: async () => body });
 
-/** Twitch for one or more badge channels. minutes: login -> session minutes, or null for none. */
 const twitch = (minutes, inventory = []) => async (_url, init) => json(JSON.parse(init.body).map((o) => {
   const v = o.variables;
   switch (o.operationName) {
@@ -23,7 +21,7 @@ const twitch = (minutes, inventory = []) => async (_url, init) => json(JSON.pars
       return { data: { user: v.channel === 'charlie' ? fx.mixedChannel : fx.subOnlyChannel } };
     case 'DropsHighlightService_AvailableDrops':
       return { data: { channel: v.channelID === fx.mixed.id ? fx.mixed : fx.subOnly } };
-    // Answered, nothing more (this capture predates the query). A failed answer reads unknown.
+    // NOTE: the badge capture predates the ChannelDropsCampaigns query, so it answers empty, seen 2026-11-06
     case 'ChannelDropsCampaigns':
       return { data: { channelDropCampaigns: [] } };
     default: {
@@ -85,9 +83,7 @@ test('a timer badge gets the same grace as a drop: no warning before the 4 minut
   assert.equal(warning(s, T0 + 2 * MIN), null);
 });
 
-test('opening a badge channel while already tracking: its existing minutes are not a gain', async () => {
-  // The usual real case: the tracker has been polling for a while, then you open this channel.
-  // The session answers before anyone watches, so reading 3 must not count as earning.
+test('opening a badge channel while already tracking: its existing minutes (3, answered before anyone watches) are not a gain', async () => {
   let s = await poll(undefined, 'subonly', null, 0);
   s = await poll(s, 'charlie', 3, 1);
   assert.equal(s.lastGainAt, null);
@@ -212,7 +208,6 @@ test('Badges tab: only the channel being looked at', async () => {
   const streams = [stream('aaa', [one]), stream('bbb', [{ ...one, id: 'y', name: 'Two' }])];
   assert.deepEqual(badgeSections(streams, 'bbb', T0).map((x) => x.title), ['bbb']);
   assert.deepEqual(badgeSections(streams, null, T0).map((x) => x.title), ['aaa', 'bbb'], 'popup over a non-channel page');
-  // Not "needs its own page open": it is said on that page while its first check runs (2026-11-22).
   assert.match(badgeSections(streams, 'ccc', T0)[0].note, /not been checked yet/);
   assert.match(badgeSections([], null, T0)[0].note, /Open a channel/);
 });
@@ -224,9 +219,8 @@ test('Badges tab: says why when there is nothing, and never reads unknown as non
   assert.match(at('unknown'), /Cannot check/);
 });
 
-// Bundle 2026-11-15: a 180-minute badge, no session, campaign ending in about 70 minutes. The
-// headline only said "you may already have earned it"; the deadline was the useful part.
-test('timer badge with no minutes and too little time left: the headline says it cannot finish', () => {
+// NOTE: bundle of a 180-minute badge, no session, campaign ending in about 70 minutes, seen 2026-11-15
+test('timer badge with no minutes and too little time left: the headline says it cannot finish, not only "may already be earned"', () => {
   const run = (endsInMin) => {
     const endAt = new Date(T0 + endsInMin * MIN).toISOString();
     const camp = { id: 'frog', name: 'Frog', channelOwned: true, endAt, benefitIds: ['frog-benefit'], watchDrops: [{ id: 'frog-drop', name: 'frog', required: 180 }] };
@@ -246,7 +240,6 @@ test('timer badge with no minutes and too little time left: the headline says it
   assert.equal(late.verdict.badge, true);
   assert.match(late.verdict.message, /Echo's badge has a watch timer/);
   assert.match(late.verdict.message, /needs 3h and its campaign ends in 1h 10m, so it cannot finish/);
-  // The 2026-11-15 badge turned out to be claimed already (Twitch's inventory), so that stays first.
   assert.match(late.verdict.message, /You may already have earned it; if not/);
   const roomy = run(600);
   assert.match(roomy.verdict.message, /already have earned it/);
@@ -303,7 +296,7 @@ test('two channels both answer a session: the one credited is the one rising', (
 
 test('state saved by an older version cannot crash a badge poll', async () => {
   let s = await poll(undefined, 'charlie', 3, 0);
-  s.drops = { '692c7608-d659-11f1-9553-0a58a9feac02': 3 }; // Older versions stored a bare number.
+  s.drops = { '692c7608-d659-11f1-9553-0a58a9feac02': 3 };
   s = await poll(s, 'charlie', 4, 1);
   assert.equal(s.verdict.code, 'earning');
 });

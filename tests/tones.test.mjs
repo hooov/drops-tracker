@@ -1,8 +1,4 @@
-// One meaning per colour (agreed with Tyler 2026-11-20, docs/state-audit.html): green earning,
-// amber you should do something, red Twitch stopped counting, grey dashed "?" the tracker cannot
-// see, grey nothing to do, blue checking, purple a reward to claim. The panel dot, the chip and the
-// toolbar take their colour from verdictTone(), so they cannot drift apart again (the toolbar
-// once said grey ERR beside an amber chip).
+// NOTE: one meaning per colour: green earning, amber you should act, red Twitch stopped counting, grey dashed "?" cannot see, grey nothing to do, blue checking, purple reward to claim; seen 2026-11-20
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { verdictTone, TONE_COLORS, STALL_CAUSES } from '../extension/lib/states.js';
@@ -21,12 +17,10 @@ const state = (verdict, over = {}) => ({
 });
 const earned = (over = {}) => ({ reason: 'earned', channel: 'Foxtrot', name: 'GTA DVD Chest', actionable: false, opens: null, message: 'x', ...over });
 
-// [name, state, expected { tone, chip text on foxtrot, toolbar text, warns }]
 const rows = [
   ['earning', state({ code: 'earning', channel: 'Foxtrot' }), { tone: 'ok', chip: '35%', tb: '35%', warns: false }],
   ['earning slowly', state({ code: 'earning', channel: 'Foxtrot', slow: true }), { tone: 'ok', chip: '35%', tb: '35%', warns: false }],
   ['already earned, another tab can earn', state({ code: 'earning', channel: 'Foxtrot', wasted: earned({ actionable: true }) }, { streams: [foxtrot, echo] }), { tone: 'warn', chip: 'Close tab', tb: '!', warns: false }],
-  // As it happens: today's reward drop, once earned, leaves the active list.
   ['already earned, nothing else can earn', state({ code: 'earning', channel: 'Foxtrot', wasted: earned() }, { active: [] }), { tone: 'idle', chip: 'Done', tb: '', warns: false }],
   ['already earned, a badge still in progress on the channel', state({ code: 'earning', channel: 'Foxtrot', wasted: earned() }), { tone: 'idle', chip: '35%', tb: '35%', warns: false }],
   ['too late', state({ code: 'earning', channel: 'Foxtrot', wasted: earned({ reason: 'too_late' }) }), { tone: 'warn', chip: '35%', tb: '35%', warns: false }],
@@ -47,8 +41,7 @@ const rows = [
   ['not earning', state({ code: 'idle', hasStreams: true }), { tone: 'idle', chip: '35%', tb: '', warns: false }],
 ];
 
-// Walk-through, 2026-11-23: "Waiting for the first minute to land" on a drop at 45 of 120, with no
-// word on how long a wait is normal or how long this one had lasted.
+// NOTE: "Waiting for the first minute to land" was said on a drop at 45 of 120, with no word on how long a wait is normal, seen 2026-11-23
 test('checking: "first" only before anything counted, the normal pace, and how long so far', () => {
   const PACE = 'Twitch adds one about every minute.';
   const fresh = state({ code: 'waiting', since: NOW - 90000 }, { active: [{ ...drop, minutes: 0, pct: 0, remaining: 60 }] });
@@ -56,19 +49,15 @@ test('checking: "first" only before anything counted, the normal pace, and how l
   const begun = state({ code: 'waiting', since: NOW - 90000 });
   assert.deepEqual(verdictText(begun, NOW), ['Checking', `Waiting for the next minute to land. ${PACE}`]);
   assert.equal(chipView(begun, NOW, 'foxtrot').title, `GTA DVD Chest: 21/60 min. Waiting for the next minute to land. ${PACE}`);
-  // Judged on what the open tabs can earn: minutes gained on another channel before, or another
-  // game's drop in progress, do not make this one's first minute its next (2026-11-23).
   const other = { ...drop, id: 'd9', campaignId: 'c9', name: 'Other Crate' };
   const elsewhere = { ...fresh, active: [fresh.active[0], other], lastGainAt: NOW - 60 * MIN };
   assert.match(verdictText(elsewhere, NOW)[1], /^Waiting for the first minute/);
-  // Two tabs that can earn, one begun: each channel's own panel and chip, and "next" off a channel.
   const two = state({ code: 'waiting', since: NOW }, { active: [fresh.active[0], { ...other, campaignId: 'c2' }], streams: [foxtrot, echo], session: null });
   assert.match(verdictText(two, NOW, 'foxtrot')[1], /first minute/);
   assert.match(verdictText(two, NOW, 'echo_247')[1], /next minute/);
   assert.match(verdictText(two, NOW)[1], /next minute/);
   assert.match(chipView(two, NOW, 'foxtrot').title, /first minute/);
   assert.match(chipView(two, NOW, 'echo_247').title, /next minute/);
-  // A drop already at its requirement is not the one being waited for.
   const reached = state({ code: 'waiting', since: NOW }, { active: [fresh.active[0], { ...drop, id: 'd8', minutes: 60, pct: 100, remaining: 0 }] });
   assert.match(verdictText(reached, NOW)[1], /first minute/);
   assert.deepEqual([waitedFor(NOW - 45000, NOW), waitedFor(NOW - 90000, NOW), waitedFor(undefined, NOW), waitedFor(NOW + MIN, NOW)], ['45s', '1m 30s', '', '']);

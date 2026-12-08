@@ -1,17 +1,12 @@
-// User settings and the auto-refresh timing. Pure, so it can be tested without a browser.
 import { STALL_CAUSES } from './states.js';
 
 export const INTERVALS = [1, 5, 10, 30];
-// Both helpers are on by default (Tyler's call, 2026-11-09, for the store release). devMode only
-// shows the debug tools in the Settings tab. claimReminders off hides every claim prompt.
-// badgeAlerts: the desktop notification for a badge no open channel lists, off by default
-// (Tyler's call, 2026-11-19); the Badges tab note shows either way.
+// NOTE: both helpers default on for the store release; badgeAlerts defaults off, and its Badges tab note shows either way. seen 2026-11-19
 export const DEFAULTS = { autoRefresh: true, autoRefreshMinutes: 5, autoReload: true, devMode: false, claimReminders: true, badgeAlerts: false };
 export const DROPS_PAGES = ['https://www.twitch.tv/drops/*'];
-const JITTER_MS = 5000; // The alarm can fire slightly early; do not slip a whole minute over that.
+// NOTE: the alarm can fire slightly early; do not slip a whole minute over that. seen 2026-11-07
+const JITTER_MS = 5000;
 
-// A saved choice wins, so turning a default-on setting off sticks. Anything that is not a real
-// boolean falls back to the default rather than to off.
 const bool = (v, d) => (typeof v === 'boolean' ? v : d);
 
 export function normalize(raw) {
@@ -35,23 +30,15 @@ export function notifiable(ev, prefs) {
   return true;
 }
 
-// Auto-reload of a hung stream tab. Hangs of about 5 minutes were measured, one of which recovered
-// by itself, so it waits past that. Whether a reload really clears a hang has not been measured,
-// which is why it is capped and reports what happened afterwards.
+// NOTE: hangs of about 5 minutes were measured, one recovered by itself; whether a reload clears a hang is unmeasured, hence the cap. seen 2026-11-07
 export const RELOAD_AFTER_MS = 6 * 60000;
 export const RELOAD_GAP_MS = 10 * 60000;
 export const RELOAD_MAX = 3;
-const SAME_HANG_MS = 60 * 60000; // With no minutes back, a hang within this of the last reload is the same one.
+// NOTE: with no minutes back, a hang within this of the last reload is the same one. seen 2026-11-09
+const SAME_HANG_MS = 60 * 60000;
 const RECOVERED_SHOWN_MS = 30 * 60000;
-// Which causes Auto-reload may act on is declared with the causes, in states.js.
 
-/**
- * Whether the memo belongs to the hang the verdict describes. Until minutes come back it is the
- * same hang: a reload can leave the player paused for a poll, which restarts the verdict's `since`,
- * and keying on that alone gave every reload a fresh budget, so the cap of RELOAD_MAX never held.
- * An hour with no reload ends it too, so a later session starts clean. One rule for the step and
- * the panel's note, which used to disagree and dropped the note mid-hang.
- */
+// WARNING: a reload can restart the verdict's `since`; keying on it alone gave every reload a fresh budget and RELOAD_MAX never held. seen 2026-11-09
 function sameHang(memo, v, now) {
   return memo != null && (memo.since === v.since
     || (memo.recoveredAt == null && memo.lastAt != null && now - memo.lastAt < SAME_HANG_MS));

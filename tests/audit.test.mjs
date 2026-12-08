@@ -1,5 +1,4 @@
-// One test per finding of the audit of 2026-11-06, each driving the real modules. Most triggers
-// are hand-built, since they have not all been seen on real Twitch.
+// NOTE: most triggers here are hand-built, not seen on real Twitch; one test per audit finding, seen 2026-11-06
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -138,7 +137,6 @@ for (const [label, d, words] of [
     assert.equal(s.verdict.limited, true);
     assert.match(s.verdict.message, words);
     assert.notEqual(s.verdict.code, 'stalled');
-    // No pill or notification since 2026-11-20: usually nothing to do but wait; the panel says why.
     assert.equal(warning(s, T0 + 6 * MIN), null);
   });
 }
@@ -173,7 +171,6 @@ test('once a drop has risen its channel stays named through a hang', () => {
   assert.equal(s.session.login, 'gamechan');
 });
 
-// Reported case: closing the channel being earned on, with another Twitch tab still open, said it "may have changed game, gone offline or raided away".
 const earner = chan('earner', [{ id: 'c', name: 'c', benefitIds: [] }]);
 const noDrops = chan('other', []);
 const earnThenClose = () => {
@@ -331,10 +328,7 @@ test('one campaign with enormous names cannot fill the saved list', () => {
   assert.ok(JSON.stringify(parseDirectory(item, T0)).length < 2000);
 });
 
-// Until 2026-11-22 the hook ran only on the Drops campaigns page. A channel page's answer now
-// carries a reward drop's day names (Tyler approved the hook on channel pages), so it runs on
-// twitch.tv, still never on the inventory page, where drops are claimed. Anywhere it runs, a
-// request it does not read, a claim included, passes through untouched (tests/page-hook.test.mjs).
+// NOTE: before 2026-11-22 the hook ran only on the Drops campaigns page; a channel page's answer now carries a reward drop's day names, seen 2026-11-22
 test('the page hook runs on twitch.tv pages but not on the inventory page, where drops are claimed', () => {
   const manifest = JSON.parse(readFileSync(new URL('../extension/manifest.json', import.meta.url)));
   for (const script of ['page-hook.js', 'page-bridge.js']) {

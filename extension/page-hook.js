@@ -1,14 +1,4 @@
-// Runs in the page's own world on twitch.tv pages. Some answers need Twitch's integrity check,
-// which only its own page can pass, so the extension cannot ask for them. It reads the answer
-// Twitch's page already received instead: the campaign list on the Drops page, and on a channel
-// page the per-day rewards of a repeating reward drop (2026-11-22) and which reward groups are
-// finished (2026-11-23), both from one answer. Nothing here touches the
-// request, its headers or any token, and a failure here must never affect the page.
-// It runs on the channel page that reports watched minutes, where a failed report loses the
-// minute, so every other request passes straight through: no copy of its answer is taken
-// (tests/page-hook.test.mjs).
 (() => {
-  // Operation read, and the message type it is passed on as (page-bridge.js).
   const OPERATIONS = { ViewerDropsDashboard: 'directory', DropChannelCampaignsProgress: 'dayRewards' };
   const NAMES = Object.keys(OPERATIONS);
   const GQL = 'https://gql.twitch.tv/gql';
@@ -21,7 +11,7 @@
       const ops = names(text) ? [].concat(JSON.parse(text)).map((o) => o?.operationName) : [];
       const wanted = ops.map((op, at) => [OPERATIONS[op], at]).filter(([type]) => typeof type === 'string');
       if (!wanted.length) {
-        copy.body?.cancel(); // An unread copy would hold the whole answer in memory.
+        copy.body?.cancel();
         return;
       }
       const answer = await copy.json();
@@ -31,21 +21,19 @@
         window.postMessage({ source: 'drops-tracker', type, item }, window.location.origin);
       }
     } catch {
-      // Twitch changed how it calls this. The panel reports the list as not loaded.
     }
   }
 
+  // WARNING: read-only. Never wrap or copy a request it does not read: this page reports watched minutes, and a failed report loses the minute (tests/page-hook.test.mjs), seen 2026-11-22
   window.fetch = function fetch(input, init) {
     let bodyText = null;
     try {
       const url = typeof input === 'string' ? input : input?.url ?? String(input);
       if (url.startsWith(GQL)) {
         if (typeof init?.body === 'string') {
-          // Known now: a request naming nothing read is left alone entirely.
           bodyText = names(init.body) ? init.body : null;
         } else if (input instanceof Request) {
-          // A Request's body is used up by the real call, so it has to be copied first, and is
-          // only known later: its answer is copied, then dropped unless it names one.
+          // NOTE: a Request's body is used up by the real call, so it is cloned first and its answer dropped unless it names an operation read, seen 2026-11-22
           bodyText = input.clone().text();
         }
       }
@@ -54,13 +42,11 @@
     }
     const pending = realFetch.apply(this, arguments);
     if (!bodyText) return pending;
-    // The copy has to be taken before the page gets the response: the page reads it at once,
-    // and a body that has been read cannot be copied. A failed call passes straight through.
+    // NOTE: clone before the page gets the response; it reads at once and a read body cannot be copied, seen 2026-11-22
     return pending.then((res) => {
       try {
         watch(res.clone(), bodyText);
       } catch {
-        // Nothing to report: the page still gets its answer.
       }
       return res;
     });

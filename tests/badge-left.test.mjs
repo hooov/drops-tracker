@@ -1,5 +1,4 @@
-// A channel badge leaving Twitch's in-progress reward list (tracker.js leftBadges). Seen
-// 2026-11-20: 179 of 180 at one poll, gone at the next, every other group still listed.
+// NOTE: a channel badge left Twitch's in-progress reward list at 179 of 180, every other group still listed, seen 2026-11-20
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { leftBadges, update, events } from '../extension/lib/tracker.js';
@@ -39,7 +38,7 @@ test('bounded: newest twenty kept', () => {
   assert.equal(out[19].id, 'g24');
 });
 
-// Replayed 2026-11-24, not captured: the last account's badge at 179 of 180 is not in the new one's list.
+// NOTE: replayed, not captured: the last account's badge at 179 of 180 is not in the new one's list, seen 2026-11-24
 const answers = (rewardGroups, over = {}) => ({ campaigns: [], rewards: { ids: [], complete: true }, session: null, sessions: [], streams: [], rewardGroups, ...over });
 const polls = (list) => list.reduce((s, obs, i) => update(s, obs, T0 + i * 60000), undefined);
 const changed = { accountChanged: true };
@@ -48,7 +47,6 @@ const failedPoll = (kind, over = {}) => ({ error: { kind, message: 'x' }, ...ove
 test('another account signs in: the last one\'s badge did not leave their list', () => {
   for (const [name, between] of [
     ['straight after', [answers([], changed)]],
-    // The held answer must not stay to be compared with theirs a poll later.
     ['their first reward answer failing', [answers(null, changed)]],
     ['a signed-out poll between', [failedPoll('auth'), answers([], changed)]],
     ['a signed-out poll, then no fingerprint', [failedPoll('auth')]],
@@ -96,7 +94,6 @@ test('another account with more minutes on a badge no channel lists: not rising'
   ]) {
     assert.deepEqual(said(list), { out: [], rising: [false] }, name);
   }
-  // Their own minutes rising still says it, once.
   const own = said([mine, theirs(changed), answers([group({ minutes: 41 })]), answers([group({ minutes: 42 })])]);
   assert.deepEqual([own.out.length, own.rising], [1, [true]]);
   assert.deepEqual(said([mine, failedPoll('network'), theirs()]).rising, [true], 'a failed poll forgets nothing');

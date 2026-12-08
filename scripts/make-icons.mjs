@@ -1,7 +1,3 @@
-// Generates the monogram icons as PNGs with no dependencies. Run: node scripts/make-icons.mjs
-// The mark is a lowercase d on Twitch purple whose bowl is a progress ring, like the chip in chat.
-// Drawn in a 128-unit design space. The 128 px icon keeps the 96 px artwork inside 16 px of
-// padding, as the Chrome Web Store asks; the toolbar sizes crop to the tile so they fill the slot.
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -24,14 +20,13 @@ function chunk(type, data) {
   return Buffer.concat([len, t, data, crc]);
 }
 
-const PURPLE = [145, 70, 255]; // #9146FF
+const PURPLE = [145, 70, 255];
 const WHITE = [255, 255, 255];
-const TRACK_ALPHA = 0.32; // Unfilled part of the ring: white over purple.
+const TRACK_ALPHA = 0.32;
 
-// Shapes, in design units.
 const TILE = { x0: 16, y0: 16, x1: 112, y1: 112, r: 18 };
-const STEM = { x0: 74, y0: 26, x1: 89, y1: 100 }; // Fully rounded ends.
-const RING = { cx: 58, cy: 74, r: 20, w: 13, sweep: 252 }; // 70% of the circle, clockwise from 12 o'clock.
+const STEM = { x0: 74, y0: 26, x1: 89, y1: 100 };
+const RING = { cx: 58, cy: 74, r: 20, w: 13, sweep: 252 };
 
 function inRoundRect(x, y, { x0, y0, x1, y1, r }) {
   if (x < x0 || x > x1 || y < y0 || y > y1) return false;
@@ -50,7 +45,6 @@ function inArc(x, y) {
     const deg = (Math.atan2(x - RING.cx, -(y - RING.cy)) * 180) / Math.PI;
     if ((deg + 360) % 360 <= RING.sweep) return true;
   }
-  // Round caps at both ends of the arc.
   for (const a of [0, RING.sweep]) {
     const t = (a * Math.PI) / 180;
     const ex = RING.cx + RING.r * Math.sin(t);
@@ -60,7 +54,6 @@ function inArc(x, y) {
   return false;
 }
 
-// Colour and coverage of one design-space point.
 function sample(x, y) {
   if (!inRoundRect(x, y, TILE)) return null;
   if (inStem(x, y) || inArc(x, y)) return WHITE;
@@ -68,7 +61,6 @@ function sample(x, y) {
   return PURPLE;
 }
 
-// view: the design-space square mapped onto the whole canvas.
 function png(size, view) {
   const SS = 8;
   const span = view.x1 - view.x0;
@@ -99,8 +91,8 @@ function png(size, view) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr),
@@ -109,8 +101,9 @@ function png(size, view) {
   ]);
 }
 
-const STORE = { x0: 0, y0: 0, x1: 128 }; // Padded, for the Web Store and the extensions page.
-const TOOLBAR = { x0: TILE.x0, y0: TILE.y0, x1: TILE.x1 }; // Tile edge to edge.
+// NOTE: the 128 px icon keeps the 96 px tile inside 16 px of padding, as the Chrome Web Store asks; seen 2026-11-08
+const STORE = { x0: 0, y0: 0, x1: 128 };
+const TOOLBAR = { x0: TILE.x0, y0: TILE.y0, x1: TILE.x1 };
 
 const dir = new URL('../extension/icons/', import.meta.url);
 mkdirSync(dir, { recursive: true });

@@ -11,7 +11,6 @@ const channel = { id: 'a', login: 'delta', displayName: 'Delta', live: true, cam
 const drop = (m) => ({ id: 'd', name: 'd', requiredMinutesWatched: 120, self: { currentMinutesWatched: m, isClaimed: false, hasPreconditionsMet: true } });
 const session = (m) => ({ login: 'delta', displayName: 'Delta', dropId: 'd', minutes: m, required: 120 });
 
-/** Real state from the real tracker: earning, then hung. */
 function realState() {
   let s;
   [100, 101, 102, 102, 102, 102, 102, 102].forEach((m, i) => {
