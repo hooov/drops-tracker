@@ -809,6 +809,16 @@ try {
   await creditedDone(doneMsg, null);
   await popup.waitForFunction(() => /Already earned/.test(document.querySelector('#streams .row').textContent));
   assert.equal((await doneRow()).buttons, 1, 'Reload stays on an already earned row');
+  await popup.evaluate(async () => {
+    const { state } = await chrome.storage.local.get('state');
+    const streams = [{ ...state.streams[0], channelState: 'unstarted', playerState: 'playing', credited: false }, ...state.streams.slice(1)];
+    await chrome.storage.local.set({ state: { ...state, streams, session: { ...state.session, login: streams[0].login }, rate: { watched: 30, counted: 30 }, verdict: { ...state.verdict, code: 'earning', wasted: { reason: 'earned', channel: 'AlphaTV', name: 'loyalty badge', opens: null, actionable: true, message: 'AlphaTV\'s loyalty badge is already earned, but Twitch is still crediting it, so these minutes do nothing. Bravo can earn Rivals: close or pause AlphaTV.' } } } });
+  });
+  await popup.waitForFunction(() => document.getElementById('timeline').dataset.wasted === 'true');
+  assert.equal(await popup.textContent('#rate'), '30 of the last 30 watched minutes counted. The latest went to loyalty badge, already earned.');
+  assert.match((await doneRow()).text, /Already earned/);
+  await shot('13b-wasted-actionable');
+  step('wasted on a tab with only a reached drop listed: its row, the strip and the rate line say so');
   // A daily drop done for today: the row uses the headline's words, not "Already earned".
   await creditedDone('Day 3 Crate is earned for today. The next one opens at 9:21 PM.', 4 * 3600000);
   await popup.waitForFunction(() => document.querySelector('#verdict-title').textContent === 'Done for today on AlphaTV');
