@@ -210,7 +210,8 @@ export function wastedCredit(session, active, streams, risen, running, names = n
   const drop = active.find((d) => d.id === session.dropId);
   // Over the requirement, not at it: the minute that reaches it is the one that earns the drop
   // (seen 2026-11-14, 30 of 30 flagged as waste for one poll). A badge credited on reads 362 of 360.
-  const earned = !drop && session.required > 0 && session.minutes > session.required;
+  // NOTE: still listed at its requirement counts too. Inventory kept Gold Recap at 234 of 20 while an open tab sat flat, seen 2026-12-08.
+  const earned = (!drop || drop.remaining <= 0) && session.required > 0 && session.minutes > session.required;
   if (!earned && !drop?.atRisk) return null;
   const channel = session.displayName || session.login;
   // Named by the session, or the channel's own badge Twitch is still crediting past its
@@ -218,10 +219,10 @@ export function wastedCredit(session, active, streams, risen, running, names = n
   const channelBadges = (streams.find((st) => st.login === session.login)?.badges || []).flatMap((b) => b.drops || []);
   const badge = streams.flatMap((st) => st.badges || []).flatMap((b) => b.drops || []).find((d) => d.id === session.dropId)
     || channelBadges.find((d) => risen.has(d.id) && d.required > 0 && (d.minutes ?? 0) > d.required);
-  const name = earned ? badge?.name || names.get(session.dropId) || 'drop' : drop.name;
+  const name = drop ? drop.name : badge?.name || names.get(session.dropId) || 'drop';
   // The next start belongs to the session's drop. A badge past its requirement named instead of it
   // does not repeat, so "the next one opens" would be untrue for it.
-  const ownDrop = !badge || badge.id === session.dropId;
+  const ownDrop = !!drop || !badge || badge.id === session.dropId;
   return wastedView({ reason: earned ? 'earned' : 'too_late', channel, name, opens: opens != null && earned && ownDrop ? opens : null }, session, active, streams);
 }
 
