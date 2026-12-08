@@ -170,6 +170,35 @@ test('the minute that completes a drop is not called wasted', () => {
   assert.equal(s.verdict.code, 'earning');
 });
 
+// NOTE: a 20-minute drop with no instance ID stayed listed at 234 of 20 beside a flat 37 of 60, seen 2026-12-08.
+function listedPastRun(from, polls) {
+  const kilo = chan('kilo', [{ id: 'recap' }]);
+  const india = chan('india', [{ id: 'rivals' }]);
+  let s;
+  for (let i = 0; i < polls; i++) {
+    const m = from + i;
+    s = poll(s, i, { campaigns: [watch('recap', m, 20), watch('rivals', 37, 60)], channels: [india, kilo], sessions: [session('kilo', 'recap-drop', m, 20)] });
+  }
+  return s;
+}
+
+test('a drop still listed but past its requirement and still credited is called out', () => {
+  const s = listedPastRun(230, 5);
+  assert.ok(s.active.some((d) => d.id === 'recap-drop' && d.remaining <= 0), 'still listed, as on Twitch');
+  assert.equal(s.verdict.code, 'earning');
+  assert.equal(s.verdict.wasted?.reason, 'earned');
+  assert.match(s.verdict.wasted.message, /kilo's recap reward is already earned/);
+  assert.match(s.verdict.wasted.message, /india can earn rivals: close or pause kilo/);
+  assert.equal(s.verdict.wasted.opens, null);
+  assert.equal(chipView(s, T0 + 4 * MIN, 'india').tone, 'warn');
+});
+
+test('a listed drop reaching its requirement exactly is not called wasted', () => {
+  const s = listedPastRun(18, 3);
+  assert.equal(s.verdict.code, 'earning');
+  assert.equal(s.verdict.wasted ?? null, null);
+});
+
 // Live test 2026-11-14: after the credited badge tab was closed, the warning kept telling the user
 // to close it for two quiet polls. A kept judgement needs the same channel still open.
 test('closing the wasted channel clears the warning on the next quiet poll', () => {
