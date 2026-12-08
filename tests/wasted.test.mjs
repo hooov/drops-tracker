@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { badge } from '../extension/lib/tracker.js';
 import { update } from './invariants.mjs';
 import { channelDrops, chipView } from '../extension/lib/chip.js';
+import { streamRows, rateText } from '../extension/lib/panel.js';
 
 const T0 = Date.parse('2026-11-09T14:00:00Z');
 const MIN = 60000;
@@ -191,6 +192,16 @@ test('a drop still listed but past its requirement and still credited is called 
   assert.match(s.verdict.wasted.message, /india can earn rivals: close or pause kilo/);
   assert.equal(s.verdict.wasted.opens, null);
   assert.equal(chipView(s, T0 + 4 * MIN, 'india').tone, 'warn');
+});
+
+test('Open streams and the rate line agree with the wasted headline', () => {
+  const s = listedPastRun(230, 5);
+  const rows = streamRows(s);
+  assert.deepEqual(rows.map((r) => [r.login, r.label, r.tone]), [['india', 'Can earn, not credited', ''], ['kilo', 'Already earned', 'warn']]);
+  assert.match(rateText(s), /^\d+ of the last \d+ watched minutes counted\. The latest went to recap reward, already earned\.$/);
+  const ok = listedPastRun(10, 5);
+  assert.equal(streamRows(ok).find((r) => r.login === 'kilo').label, 'Earning');
+  assert.match(rateText(ok), /counted$/);
 });
 
 test('a listed drop reaching its requirement exactly is not called wasted', () => {

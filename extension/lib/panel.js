@@ -193,6 +193,40 @@ export function waitedFor(since, now) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+/** Each open stream's row in Open streams, in the headline's words: "Earning" only while minutes rise, "Can earn" only while no channel is credited. */
+export function streamRows(state) {
+  const list = state.streams || [];
+  const minutesRising = state.verdict.code === 'earning';
+  // NOTE: a tab with only a reached drop listed is not credited (unstarted), yet its minutes are the ones wasted, seen 2026-12-08.
+  const wastedOn = (s) => !!state.verdict.wasted && state.session?.login === s.login;
+  const credited = (s) => s.credited || wastedOn(s);
+  const anyCredited = list.some(credited);
+  return list.map((s) => {
+    const problem = canEarn(s) ? PLAYER_STATES[s.playerState]?.label : null;
+    if (problem) return { ...s, label: problem, tone: 'bad' };
+    if (credited(s) && minutesRising) {
+      const w = state.verdict.wasted;
+      // NOTE: amber only when another tab can earn, the headline's rule, seen 2026-11-20.
+      if (w?.reason === 'earned') return { ...s, label: w.opens != null && !w.actionable ? 'Done for today' : 'Already earned', tone: w.actionable ? 'warn' : '' };
+      return { ...s, label: 'Earning', tone: 'ok' };
+    }
+    if (s.credited) return { ...s, label: 'Last credited', tone: '' };
+    if (s.channelState === 'eligible' && !anyCredited) return { ...s, label: 'Can earn', tone: '' };
+    if (s.channelState === 'finished' && s.leftDrop) return { ...s, label: 'Drop likely earned', tone: '' };
+    return { ...s, label: CHANNEL_STATES[s.channelState]?.label, tone: '' };
+  });
+}
+
+/** The line under the minute strip. Minutes Twitch put where they do nothing are named as such. */
+export function rateText(state) {
+  const r = state.rate;
+  if (!r?.watched) return '';
+  const base = `${r.counted} of the last ${r.watched} watched minutes counted`;
+  const w = state.verdict?.code === 'earning' ? state.verdict.wasted : null;
+  if (!w || !r.counted) return base;
+  return `${base}. The latest went to ${w.name}, ${w.reason === 'too_late' ? 'which cannot finish in time' : 'already earned'}.`;
+}
+
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 export function verdictText(state, now, login = null) {
@@ -624,13 +658,13 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
    * (measured in the e2e). Layout rounds to 1/64 px, so no CSS sizing fixes that; a canvas does.
    * Redrawn only when the cells, size, scaling or colours change.
    */
-  function drawTimeline(box, cells) {
+  function drawTimeline(box, cells, wasted) {
     const dpr = globalThis.devicePixelRatio || 1;
     const w = Math.floor(box.clientWidth * dpr);
     const h = Math.max(1, Math.round(box.clientHeight * dpr));
     if (!w || !cells.length) return;
     const cs = getComputedStyle(box);
-    const colors = { gain: cs.getPropertyValue('--dt-brand').trim(), miss: cs.getPropertyValue('--dt-bad').trim(), '': cs.getPropertyValue('--dt-track').trim() };
+    const colors = { gain: cs.getPropertyValue(wasted ? '--dt-warn' : '--dt-brand').trim(), miss: cs.getPropertyValue('--dt-bad').trim(), '': cs.getPropertyValue('--dt-track').trim() };
     const key = JSON.stringify([cells, w, h, dpr, colors]);
     let canvas = box.querySelector('canvas');
     if (canvas && canvas.dataset.key === key) return;
@@ -661,12 +695,15 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     if (box.hidden) return;
     const cells = timelineCells(state.timeline);
     box.dataset.cells = cells.join(',');
-    drawTimeline(box, cells);
-    const r = state.rate;
-    if (r?.watched) {
+    const w = state.verdict?.wasted;
+    const warnGains = !!w && (w.actionable || w.reason === 'too_late');
+    box.dataset.wasted = String(warnGains);
+    drawTimeline(box, cells, warnGains);
+    const text = rateText(state);
+    if (text) {
       rate.hidden = false;
-      rate.textContent = `${r.counted} of the last ${r.watched} watched minutes counted`;
-      box.setAttribute('aria-label', rate.textContent);
+      rate.textContent = text;
+      box.setAttribute('aria-label', text);
     }
   }
 
@@ -973,27 +1010,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   function renderStreams(state) {
     const list = state.streams || [];
     $('streams-section').hidden = !list.length;
-    // Twitch keeps naming the session channel during a hang (seen live), so the name alone
-    // proves nothing: only say "earning" while minutes are actually rising.
-    const earning = state.verdict.code === 'earning';
-    const anyCredited = list.some((s) => s.credited);
-    const rows = list.map((s) => {
-      const problem = canEarn(s) ? PLAYER_STATES[s.playerState]?.label : null;
-      if (problem) return { ...s, label: problem, tone: 'bad' };
-      if (s.credited && earning) {
-        // Same rule as the headline: amber only when another tab can earn (2026-11-20).
-        const w = state.verdict.wasted;
-        // The headline's words (verdictText).
-        if (w?.reason === 'earned') return { ...s, label: w.opens != null && !w.actionable ? 'Done for today' : 'Already earned', tone: w.actionable ? 'warn' : '' };
-        return { ...s, label: 'Earning', tone: 'ok' };
-      }
-      if (s.credited) return { ...s, label: 'Last credited', tone: '' };
-      // "Not credited" says another channel is getting it, which needs one to be.
-      if (s.channelState === 'eligible' && !anyCredited) return { ...s, label: 'Can earn', tone: '' };
-      // The headline's own words: "Campaign finished" under "Drop likely earned" said it for certain.
-      if (s.channelState === 'finished' && s.leftDrop) return { ...s, label: 'Drop likely earned', tone: '' };
-      return { ...s, label: CHANNEL_STATES[s.channelState]?.label, tone: '' };
-    });
+    const rows = streamRows(state);
     setList($('streams'), JSON.stringify(rows.map((r) => [r.tabId, r.displayName, r.label, r.tone])), () => rows.map((s) => {
       const row = el('div', 'row');
       const text = el('div', 'row-text');
