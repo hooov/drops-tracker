@@ -1,5 +1,3 @@
-// The details panel, shared by the chat chip and the toolbar popup. Layout and measurements
-// follow Twitch's own "Drops & More" panel; see panel.css.
 import { INTERVALS, normalize, autoReloadNote } from './settings.js';
 import { STALE_MS, channelDrops, leftCards, waitingText } from './chip.js';
 import { CAMPAIGNS_PAGE, directoryRows, directoryError, isFresh, span, day, countdown } from './directory.js';
@@ -235,11 +233,9 @@ export function verdictText(state, now, login = null) {
   switch (v.code) {
     case 'earning': {
       const where = v.channel ? ` on ${v.channel}` : '';
-      // Already earned with nothing else open that can earn: done, which wins over slow.
       if (v.wasted?.reason === 'earned' && !v.wasted.actionable && v.wasted.name) {
         return [`${v.wasted.opens != null ? 'Done for today' : 'Already earned'}${where}`, v.wasted.message];
       }
-      // With an eligible tab open the session may just have failed, so do not claim it is elsewhere.
       const elsewhere = !v.channel && !state.streams?.some((s) => s.channelState === 'eligible');
       const detail = v.wasted?.message || (elsewhere ? 'Minutes are rising from a stream outside this browser.' : '');
       return [`${v.slow ? 'Earning slowly' : 'Earning'}${where}`, detail];
@@ -250,19 +246,16 @@ export function verdictText(state, now, login = null) {
       return ['Not counting', v.message];
     case 'idle':
       if (v.lost) return ['Stopped earning', v.message];
-      // "Cannot check streams" is for failed lookups only: a campaign Twitch has not started was
-      // shown under it (2026-11-13), which read as the extension failing.
+      // NOTE: "Cannot check streams" is for failed lookups only; a campaign Twitch has not started was shown under it and read as the extension failing, seen 2026-11-13
       if (v.unproven) return ['Cannot tell if finished', v.message];
       if (v.limited) return [v.badge ? 'Cannot track this badge' : v.blocked || v.unstarted ? 'Not counting yet' : 'Cannot check streams', v.message];
       if (v.badgeLeft) return ['Badge likely earned', v.message];
       if (v.dropLeft) return ['Drop likely earned', v.message];
       if (v.rewardDone) return ['Campaign finished', v.message];
-      // Twitch's numbers shown, nothing judged: see the reward channel state in states.js.
       if (v.reward) return ['Reward campaign', v.message];
       if (state.closedName) return ['Not earning', `You left ${state.closedName}, so nothing open can earn right now.`];
       if (!v.hasStreams) return ['Not earning', 'No stream is open in this browser.'];
       {
-        // An offline channel may well run Drops; "none have Drops" would say it does not.
         const offline = (state.streams || []).find((s) => s.channelState === 'offline');
         if (offline) return ['Not earning', `${offline.displayName || offline.login} is offline, so it cannot earn right now.`];
       }
@@ -278,12 +271,9 @@ export function verdictText(state, now, login = null) {
   }
 }
 
-// The verdict's colour and the channel and player labels are declared with the states, in states.js.
 const toneOf = verdictTone;
-// The panel's tabs, in order: the tab bar, showTab and the arrow keys all read this.
 const TABS = ['mine', 'all', 'badges', 'settings'];
 
-/** Rebuild a list only when its content changed, so a button under the cursor survives the 1s tick. */
 function setList(box, signature, build) {
   if (box.dataset.sig === signature) return;
   box.dataset.sig = signature;
@@ -301,7 +291,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     $('panel-close').addEventListener('click', onClose);
   }
 
-  // Settings live in storage, so the chat panel and the toolbar popup stay in step.
   const toggle = $('auto-refresh');
   const minutes = $('auto-refresh-minutes');
   minutes.append(...INTERVALS.map((m) => {
@@ -363,7 +352,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     setTimeout(() => { b.textContent = back; }, 2000);
   };
 
-  // Worked out only when the log changes, not on every 1s render.
   function renderLog() {
     const { total, rows, paused } = compareMinutes(minuteLog);
     $('log-summary').textContent = total.watched ? `Lost minutes: ${total.watched - total.counted} of ${total.watched} watched` : 'Lost minutes';
@@ -420,23 +408,21 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     chrome.runtime.sendMessage({ type: 'poll' }).catch(() => {});
   });
   $('debug-copy').addEventListener('click', async () => {
-    // Read fresh, so it is what is really stored rather than what this panel last saw.
     const stored = await chrome.storage.local.get(['state', 'settings', 'hashes', 'autoReload', 'directory', 'minuteLog', 'pageOps', 'dayRewards']);
     await copyText($('debug-copy'), 'Copy debug info', JSON.stringify(debugBundle({ ...stored, version }, Date.now())));
   });
 
-  // All Drops. Always opens on My Drops, so a warning is the first thing seen.
   let directory = null;
   let directoryLoading = false;
   let openRow = null;
   let lastState = null;
   const allShown = () => !$('view-all').hidden;
   const badgesShown = () => !$('view-badges').hidden;
-  let seenBadges = []; // Storage seenBadges and claimedGroups, with their bounds (twitch.js).
+  let seenBadges = [];
   let claimedGroups = [];
-  let seenSubs = []; // Storage seenSubBadges and subClaimed, with their bounds (twitch.js).
+  let seenSubs = [];
   let subClaimed = [];
-  const openUnearned = new Set(); // Rows left open. Bound: the rows drawn (renderUnearned).
+  const openUnearned = new Set();
   const keepBadges = (seen, claimed) => {
     seenBadges = Array.isArray(seen) ? seen : [];
     claimedGroups = Array.isArray(claimed) ? claimed : [];
@@ -476,7 +462,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
           else if (openRow === r.id) openRow = null;
         });
         const summary = el('summary');
-        // Always there, so missing art cannot knock a row out of line with the others.
         const art = el('div', 'boxart');
         if (r.art) {
           const img = el('img');
@@ -504,7 +489,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         };
         if (r.browseUrl) add(r.browseUrl, 'Browse streams');
         if (r.kind === 'reward' && r.linkUrl) add(r.linkUrl, 'Details');
-        // Twitch's inventory has the connect button; publishers' own link pages vary.
         if (r.kind !== 'reward' && !r.linked) add('https://www.twitch.tv/drops/inventory', 'Link account');
         if (links.childElementCount) more.append(links);
         row.append(summary, more);
@@ -524,11 +508,11 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     try {
       reply = await chrome.runtime.sendMessage({ type: 'directory', force });
     } catch {
-      reply = null; // Worker restarting. The saved list below still shows, with its age.
+      reply = null;
     }
     if (showLoading) directoryLoading = false;
     if (reply) directory = reply;
-    else if (directory?.at == null) directory = { campaigns: [], at: null, error: { kind: 'network' } }; // Never a blank tab.
+    else if (directory?.at == null) directory = { campaigns: [], at: null, error: { kind: 'network' } };
     if (allShown()) renderDirectory(Date.now());
     redrawBadges();
   }
@@ -544,19 +528,16 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     $('foot-link').href = all ? CAMPAIGNS_PAGE : 'https://www.twitch.tv/drops/inventory';
     if (name === 'badges') {
       redrawBadges();
-      // Earned rewards asked now, so an owned sub badge leaves the list (background.js 'earned').
       chrome.runtime.sendMessage({ type: 'earned' }).catch(() => {});
       chrome.storage.local.get(['directory', 'seenBadges', 'claimedGroups', 'seenSubBadges', 'subClaimed']).then((r) => {
         directory = r.directory ?? directory;
         keepBadges(r.seenBadges, r.claimedGroups);
         keepSubs(r.seenSubBadges, r.subClaimed);
         redrawBadges();
-        // Auto-load when stale/missing (matching All Drops); when fresh, silently resolves any
-        // unresolved Twitch Gaming games signed out without opening a tab.
         return loadDirectory(false).then(() => {
           if (badgesShown()) chrome.runtime.sendMessage({ type: 'earned' }).catch(() => {});
         });
-      }).catch(() => {}); // The extension was reloaded under this panel: what is drawn stays.
+      }).catch(() => {});
     }
     if (name === 'settings' && settings.devMode) renderDebug(lastState, Date.now());
     if (!all) return;
@@ -570,7 +551,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   $('tab-all').addEventListener('click', () => showTab('all'));
   $('tab-badges').addEventListener('click', () => showTab('badges'));
   $('tab-settings').addEventListener('click', () => showTab('settings'));
-  // A tablist: one Tab stop, arrows (and Home/End) move between tabs.
   root.querySelector('.tabs').addEventListener('keydown', (e) => {
     const at = TABS.findIndex((t) => $(`tab-${t}`).getAttribute('aria-selected') === 'true');
     const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 }[e.key];
@@ -580,13 +560,12 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     showTab(name);
     $(`tab-${name}`).focus();
   });
-  // aria-disabled while it loads, not disabled, which would drop the keyboard's place.
+  // NOTE: aria-disabled while it loads, not disabled, which would drop the keyboard's place, seen 2026-11-24
   for (const id of ['dir-refresh', 'unearned-load']) {
     $(id).addEventListener('click', () => { if (!directoryLoading) loadDirectory(true); });
   }
   $('dir-search').addEventListener('input', () => renderDirectory(Date.now()));
-  // Twitch's page shortcuts would otherwise take typed letters: f for fullscreen, m for mute.
-  // Escape still closes the panel, since that listener runs before this one, on the way down.
+  // WARNING: Twitch's page shortcuts take typed letters (f fullscreen, m mute); Escape still closes the panel only because its listener runs first, on the way down, seen 2026-11-07
   for (const type of ['keydown', 'keypress', 'keyup']) {
     $('dir-search').addEventListener(type, (e) => e.stopPropagation());
   }
@@ -605,7 +584,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       );
     }
     if (changes.directory) {
-      // Removed too (only the e2e does that): the Sub badges list must not keep a list storage no longer has.
+      // NOTE: removed too (only the e2e does that); the Sub badges list must not keep a list storage no longer has, seen 2026-11-29
       directory = changes.directory.newValue ?? null;
       if (allShown()) renderDirectory(Date.now());
     }
@@ -619,8 +598,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     $('tab-mine').dataset.tone = toneOf(v);
     const [title, detail] = verdictText(state, now, channelLogin?.() ?? null);
     $('verdict-title').textContent = title;
-    // "Drop likely earned" sends the reader to their inventory, so the link sits with the sentence
-    // and not only in the footer. Rebuilt only on a change: a link replaced every second loses clicks.
+    // NOTE: rebuilt only on a change; a link replaced every second loses clicks, seen 2026-11-23
     const box = $('verdict-detail');
     const toInventory = v.code === 'idle' && v.dropLeft === true;
     const sig = `${toInventory ? 'inventory ' : ''}${detail}`;
@@ -642,23 +620,16 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     let age = '';
     if (v.code === 'stalled') age = span(Math.max(0, Math.round((now - v.since) / 60000)));
     else if (state.lastGainAt && v.code === 'earning') age = `+1m ${ago(now - state.lastGainAt)}`;
-    // How long it has been checking, where a hang shows how long it has hung.
     else if (v.code === 'waiting') age = waitedFor(v.since, now);
     $('verdict-age').textContent = age;
     const action = $('verdict-action');
-    // Which causes a reload can help is declared with the causes (STALL_CAUSES in states.js).
     const reloadable = v.code === 'stalled' && v.tabId != null && !!STALL_CAUSES[v.cause]?.reloadButton;
     action.hidden = !reloadable;
     action.onclick = reloadable ? () => reloadTab?.(v.tabId) : null;
   }
 
-  /**
-   * The minute strip, drawn in screen pixels. As 30 grid columns it sat on fractional pixels, and
-   * at 125% display scaling squares came out 9 or 10 screen pixels wide with gaps of 2 or 3
-   * (measured in the e2e). Layout rounds to 1/64 px, so no CSS sizing fixes that; a canvas does.
-   * Redrawn only when the cells, size, scaling or colours change.
-   */
   function drawTimeline(box, cells, wasted) {
+    // NOTE: drawn on a canvas in screen pixels; 30 grid columns sat on fractional pixels and at 125% scaling squares came out 9 or 10 px wide (layout rounds to 1/64 px), seen 2026-11-09
     const dpr = globalThis.devicePixelRatio || 1;
     const w = Math.floor(box.clientWidth * dpr);
     const h = Math.max(1, Math.round(box.clientHeight * dpr));
@@ -674,8 +645,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     canvas.height = h;
     canvas.style.width = `${w / dpr}px`;
     canvas.style.height = `${h / dpr}px`;
-    // Every gap identical, which is what showed. The squares fill the width, so the spare pixels
-    // are spread one per square: some are one screen pixel wider, spaced evenly.
     const gap = Math.max(1, Math.round(2 * dpr));
     const room = w - gap * (cells.length - 1);
     const g = canvas.getContext('2d');
@@ -707,8 +676,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     }
   }
 
-  // Badges not earned yet. Auto-loads when stale (matching All Drops) and silently resolves any
-  // missing Twitch Gaming game badges signed out when fresh.
   function renderUnearned(state, now) {
     const rows = unearnedBadges({ state, seen: seenBadges, directory, claimed: claimedGroups }, now);
     const hasList = directory?.at != null;
@@ -718,7 +685,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     $('unearned-load').setAttribute('aria-disabled', String(directoryLoading));
     $('unearned-error').textContent = directoryLoading ? '' : badgesListError(directory?.error);
     $('unearned-error').hidden = !$('unearned-error').textContent;
-    // Never "all earned": it only knows the campaigns it has come across.
     $('unearned-none').textContent = hasList || seenBadges.length ? 'None among the campaigns seen so far.' : '';
     $('unearned-none').hidden = rows.length > 0 || !$('unearned-none').textContent;
     $('unearned-close').textContent = closeFirst(rows, state);
@@ -726,14 +692,14 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     const list = $('unearned-list');
     list.hidden = !rows.length;
     for (const id of openUnearned) if (!rows.some((r) => r.id === id)) openUnearned.delete(id);
-    // Minutes rising redraw this every minute, which must not throw the keyboard out of the list.
+    // NOTE: minutes rising redraw this every minute, which must not throw the keyboard out of the list, seen 2026-11-24
     const held = list.getRootNode().activeElement;
     const heldRow = list.contains(held) ? held.closest('.dir-row') : null;
     const heldPart = held?.tagName === 'A' ? 'a' : 'summary';
     setList(list, JSON.stringify(rows), () => rows.map((r) => {
       const row = el('details', 'dir-row');
       row.dataset.id = r.id;
-      row.open = openUnearned.has(r.id); // A poll redraws the list: what was open stays open.
+      row.open = openUnearned.has(r.id);
       row.addEventListener('toggle', () => { if (row.isConnected) openUnearned[row.open ? 'add' : 'delete'](r.id); });
       const summary = el('summary');
       const art = el('div', r.badgeArt ? 'art' : 'boxart');
@@ -805,11 +771,8 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     }
   }
 
-  // Sub badges: listed only, no toggle and no bar, since watching never earns them. Earned ones
-  // never reach the list (badges.js subBadges). Hidden until a channel or the sitewide list has shown one.
   function renderSubs(state, now) {
     const rows = subBadges({ state, seen: seenSubs, claimed: subClaimed, directory }, now);
-    // A channel's own, from the first build, does not count.
     $('subs').hidden = !seenSubs.some((b) => b?.scope !== 'channel') && !globalSubDrops(directory, now).length;
     $('subs-none').hidden = rows.length > 0;
     const list = $('sub-list');
@@ -828,7 +791,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       }
       const text = el('div', 'card-text');
       const head = el('div', 'sub-head');
-      // Wraps, not cut: the time-left pill takes width a long name needs.
       head.append(el('p', 'strong name', r.name));
       if (r.left) {
         const pill = el('span', `left-pill ${r.urgency}`, r.left);
@@ -918,41 +880,32 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
 
   function renderDrops(state, now) {
     const { drops: own, from } = channelDrops(state, channelLogin?.() ?? null, { pending: true });
-    // Likely earned: kept as a card. Not under "Watch Drops on <other tab>", where it would read as
-    // that tab's.
+    // NOTE: likely earned is kept as a card, but not under "Watch Drops on <other tab>", where it would read as that tab's, seen 2026-11-23
     const list = from ? own : [...own, ...leftCards(state, channelLogin?.() ?? null)];
     $('drops-section').hidden = !list.length;
     $('drops-label').textContent = from ? `Watch Drops on ${from}` : 'Watch Drops';
     const ratio = state.rate?.watched >= RATE_MIN_MINUTES && state.rate.counted > 0 ? Math.min(1, state.rate.counted / state.rate.watched) : 1;
-    // A finish time only for drops the minutes are going to: not while they are being wasted
-    // elsewhere, and not for another campaign than the one Twitch names as credited.
     const credited = state.active?.find((x) => x.id === state.session?.dropId)?.campaignId;
-    // A session naming a drop not listed (a reward read as a running total) is credit going
-    // elsewhere, so no listed drop gets a finish time.
+    // NOTE: a session naming an unlisted drop (a reward read as a running total) is credit going elsewhere, so no listed drop gets a finish time, seen 2026-11-19
     const cc = state.creditedCampaign ?? credited;
     const timed = (d) => state.verdict.code === 'earning' && !state.verdict.wasted && (!cc || d.campaignId === cc);
     const rows = list.map((d) => {
-      // Done for today (tracker.js restingDrops): full, with a timer to the next day beside the bar.
       if (d.opensAt != null) {
         const when = d.opensAt - now < 86400000 ? clock(d.opensAt) : `${day(d.opensAt)}, ${clock(d.opensAt)}`;
-        // "Next day at 9:21 PM" read as tomorrow when it was four hours off (walk-through, 2026-11-23).
+        // NOTE: "Next day at 9:21 PM" read as tomorrow when it was four hours off, seen 2026-11-23
         return { ...d, minutes: d.required, pct: 100, line: `Day complete, ${d.required}/${d.required}. Opens again at ${when}` };
       }
-      // Likely earned (chip.js leftCards): full, with the reading it left at in words, since a bar
-      // one minute short beside "probably earned" reads as missed.
+      // NOTE: shown full with the reading in words; a bar one minute short beside "probably earned" reads as missed, seen 2026-11-23
       if (d.likely) return { ...d, minutes: d.required, pct: 100, line: `Probably earned. Left Twitch's list at ${d.read}/${d.required}` };
-      // No minutes reported: the whole requirement, no bar and no finish time (as the Badges tab).
-      // A sibling can tick with the drop the session names (facts), so the full time is an upper bound.
+      // NOTE: a sibling can tick with the drop the session names (docs/twitch-drops-facts.md), so the full time is an upper bound, seen 2026-11-19
       if (d.minutes == null) return { ...d, line: d.runningTotal ? `Needs ${span(d.required)}, progress not readable here` : `Watch up to ${span(d.required)} to earn` };
-      // Reached but still listed, as a session-only drop is (it never gets an instance ID): read
-      // "Watch 0m to earn" live on 2026-11-19.
+      // NOTE: a reached session-only drop stays listed (it never gets an instance ID) and read "Watch 0m to earn", seen 2026-11-19
       if (d.remaining <= 0) return { ...d, line: 'Watch time reached' };
       const left = span(d.remaining);
-      // None for a reward reading: how fast Twitch's numbers there move is not known.
       const eta = timed(d) && !d.unjudged ? `, about ${clock(now + (d.remaining / ratio) * 60000)}` : '';
       return { ...d, line: d.atRisk && d.endsAt ? `Watch ${left} to earn, ends ${day(d.endsAt)}` : `Watch ${left} to earn${eta}` };
     });
-    // opensAt too: the pill keeps its target from the build, and Twitch's time can move within a minute.
+    // NOTE: opensAt is in the signature because the pill keeps its target from the build and Twitch's time can move within a minute, seen 2026-11-22
     setList($('drops'), JSON.stringify(rows.map((r) => [r.id, r.minutes, r.line, r.image, r.opensAt])), () => rows.map((d) => {
       const card = el('div', 'card');
       const top = el('div', 'card-top');
@@ -960,7 +913,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         const img = el('img', 'art');
         img.src = d.image;
         img.alt = '';
-        img.addEventListener('error', () => img.remove()); // A dead art URL must not show a broken icon.
+        img.addEventListener('error', () => img.remove());
         top.append(img);
       }
       const text = el('div', 'card-text');
@@ -980,14 +933,11 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       const fill = el('i');
       fill.style.width = `${d.pct}%`;
       bar.append(fill);
-      // The exact minutes at a glance; they used to show only on hover.
       const barRow = el('div', 'bar-row');
       if (d.likely) {
-        // The reading is in the line above: "59/60" beside a full bar would contradict it.
         barRow.append(bar);
       } else if (d.opensAt != null) {
-        // The timer takes the minutes' place (they move to the line above). Its text is set below
-        // on every render, so the card is not rebuilt each second.
+        // NOTE: the pill's text is set on every render so the card is not rebuilt each second, seen 2026-11-22
         const pill = el('span', 'timer-pill');
         pill.dataset.opens = String(d.opensAt);
         pill.title = `Next day opens at ${clock(d.opensAt)}`;
@@ -1016,8 +966,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       const text = el('div', 'row-text');
       text.append(el('p', 'strong ellipsis', s.displayName || 'Twitch page'), el('p', `sub ellipsis ${s.tone}`, s.label));
       row.append(text);
-      // No reload on the stream that is earning: it only invites breaking what works.
-      // Nor on one done for today: nothing is wrong with it.
+      // NOTE: no reload on the stream that is earning or one done for today; it only invites breaking what works, seen 2026-11-09
       if (s.login && s.label !== 'Earning' && s.label !== 'Done for today') {
         const btn = el('button', 'round');
         btn.type = 'button';
@@ -1035,9 +984,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     const list = settings.claimReminders ? state.unclaimed || [] : [];
     $('unclaimed-section').hidden = !list.length;
     if (!list.length) return;
-    // The same purple count as the chip, so the two read as one thing.
     $('unclaimed-count').textContent = String(list.length);
-    // As Twitch's inventory words it: "Connect" rows are earned but not claimable yet.
     const connect = list.filter((u) => u.needsConnect).length;
     $('unclaimed-summary').textContent = !connect ? 'Ready to claim' : connect === list.length ? 'Earned, connect to claim' : 'Ready to claim or connect';
     setList($('unclaimed'), JSON.stringify(list.map((u) => [u.id, u.claimBy, u.needsConnect])), () => list.map((u) => {
@@ -1045,8 +992,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       const text = el('div', 'row-text');
       const by = u.claimBy ? `, by ${day(u.claimBy)}` : '';
       text.append(el('p', 'strong ellipsis', u.name), el('p', 'sub ellipsis', `${u.game || u.campaign}${by}`));
-      // Both go to Twitch's inventory, which has the claim and connect buttons itself. The
-      // campaign's own link page varies by publisher and sometimes is not one (Tyler, 2026-11-09).
+      // NOTE: both go to Twitch's inventory, which has the claim and connect buttons; a campaign's own link page varies by publisher, seen 2026-11-09
       const link = el('a', 'link', u.needsConnect ? 'Connect' : 'Claim');
       link.href = 'https://www.twitch.tv/drops/inventory';
       link.target = '_blank';
@@ -1066,7 +1012,6 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     render(saved) {
       if (!saved) return;
       const now = Date.now();
-      // A tracker that stopped polling must not keep showing its last good news.
       const stale = saved.lastPollAt && now - saved.lastPollAt > STALE_MS;
       const state = stale
         ? { ...saved, verdict: { code: 'error', message: `Drops Tracker has not updated for ${Math.round((now - saved.lastPollAt) / 60000)} min` } }

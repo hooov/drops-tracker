@@ -1,8 +1,4 @@
-// A sitewide reward campaign, from Twitch's real answer (2026-11-19). Its DVD drop gives one badge
-// a day for an hour's watching, and the session reports a running total for it (250 of 60 on day
-// two, while Twitch's panel read today's badge at 0 of 60). Its "Ultimate Reward" is listed as a
-// 60-minute watch drop but needs all 12 of the campaign's rewards. Shown wrong before: the DVD drop
-// as "Watch time reached" at 60/60 and Golden Iguana as "Watch 1h to earn".
+// NOTE: the DVD drop gives one badge a day and the session reports a running total (250 of 60 on day two, Twitch's panel 0 of 60); the "Ultimate Reward" is listed as a 60-minute drop but needs all 12 rewards, seen 2026-11-19
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -48,7 +44,7 @@ test('reward campaign: a running total is not shown as progress, and the final r
   assert.deepEqual(s.active.filter((d) => d.campaignId === fx.channel.viewerDropCampaigns[0].id), [], 'not "Watch time reached"');
   const { drops } = channelDrops(s, 'echo', { pending: true });
   assert.deepEqual(drops.map((d) => [d.name, d.minutes, d.runningTotal]), [['GTA DVD Chest', null, true]], 'no Golden Iguana');
-  // Quiet: flat was the normal reading while Twitch counted (2026-11-18), so no "not counting".
+  // NOTE: flat was the normal reading while Twitch counted, so no "not counting", seen 2026-11-18
   assert.equal(s.streams[0].channelState, 'reward');
   assert.equal(s.verdict.code, 'idle');
   assert.equal(s.verdict.reward, true);
@@ -64,8 +60,7 @@ test('reward campaign: a rising running total is earning, and not called an earn
   assert.equal(s.verdict.wasted, null);
 });
 
-// Day one (2026-11-18) read under 60 the whole time, and the tracker saw about 15 of the 250
-// minutes Twitch counted, called a hang and reloaded a tab. So under it: shown, never judged.
+// NOTE: day one read under 60 the whole time; the tracker saw about 15 of the 250 minutes Twitch counted, called a hang and reloaded a tab, seen 2026-11-18
 test('reward campaign: under its requirement the session reading is shown, but a flat reading is never a hang (day one)', async () => {
   const s = await run([30, 31, 32]);
   assert.equal(s.streams[0].channelState, 'reward');

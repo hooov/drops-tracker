@@ -1,5 +1,4 @@
-// When a hang starts counting. A tab that could not earn for a while has not been hanging all that
-// time. Real case, 2026-11-07: Delta paused 23:33 to 00:19, then reloaded 2s after it resumed.
+// NOTE: a tab paused 23:33 to 00:19 was reloaded 2s after it resumed, as if it had hung all that time, seen 2026-11-07
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { update } from './invariants.mjs';
@@ -24,7 +23,6 @@ const tab = (channel, i, tabId = 1, player = {}) => ({
 });
 const paused = { paused: true, currentTime: 100 };
 
-/** Feeds polls through the real tracker and the real auto-reload step, noting each reload. */
 function driver() {
   let s;
   let memo = null;

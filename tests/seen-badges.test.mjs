@@ -1,5 +1,4 @@
-// Badge campaigns remembered from the channels you open (drops-tracker#12), read from the
-// ChannelDropsCampaigns answer the extension already asks for. Against the captured answers.
+// NOTE: badge campaigns are remembered from the ChannelDropsCampaigns answer the extension already asks for, hooov/drops-tracker#12
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -49,7 +48,6 @@ test('a game campaign with no badge by watching is not a badge campaign', () => 
   const skin = structuredClone(osrs);
   for (const c of skin.data.channelDropCampaigns) for (const g of c.rewardGroups) g.rewards[0].distributionType = 'DIRECT_ENTITLEMENT';
   assert.deepEqual(parseSeenBadges(skin, '459931', T0), []);
-  // Watch for a skin, subscribe for the badge: no badge to watch for.
   const mixed = structuredClone(osrs);
   mixed.data.channelDropCampaigns = [{ ...mixed.data.channelDropCampaigns[1], rewardGroups: [...mixed.data.channelDropCampaigns[0].rewardGroups, ...skin.data.channelDropCampaigns[1].rewardGroups] }];
   assert.deepEqual(parseSeenBadges(mixed, '459931', T0), []);
@@ -127,7 +125,6 @@ test('several categories: the one the campaign was seen in, else the first', () 
   assert.deepEqual([at('2').place, at('2').places, at('2').seenIn], [{ id: '2', name: 'Second Game' }, 3, true]);
   assert.deepEqual([at('9').place.id, at('9').seenIn], ['1', false], 'the stream moved on');
   assert.deepEqual([at(undefined).place.id, at(null).place.id], ['1', '1'], 'category unreadable, or none');
-  // No category named: nothing to link. A channel list: a category page would be the wrong place.
   assert.equal(parseSeenBadges(item([withPlaces([])]), '2', T0)[0].place, null);
   const limited = withPlaces([A]);
   limited.rewardGroups[0].progressCriteria.channels = [{ id: '10000001' }];
@@ -143,7 +140,6 @@ test('merging: a category seen is not replaced by a guess', () => {
   assert.equal(m[0].place.id, '2');
   m = mergeSeenBadges(m, seen('3'), T0 + 2 * MIN);
   assert.equal(m[0].place.id, '3', 'the newest place it was seen');
-  // Gone from the campaign's own list: no longer a place to send anyone.
   m = mergeSeenBadges(m, parseSeenBadges(item([withPlaces([A, B])]), undefined, T0), T0 + 3 * MIN);
   assert.equal(m[0].place.id, '1');
 });
@@ -161,16 +157,13 @@ test('merging the same again changes nothing, so it is not written every minute'
   const fresh = () => parseSeenBadges(item(poke.list), '509658', T0);
   const m = mergeSeenBadges([], fresh(), T0);
   assert.deepEqual(mergeSeenBadges(m, fresh(), T0 + 5 * MIN), m);
-  // chrome.storage hands objects back with their keys sorted.
   const reKeyed = (v) => (Array.isArray(v) ? v.map(reKeyed) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, reKeyed(v[k])])) : v);
   assert.deepEqual(mergeSeenBadges(reKeyed(m), fresh(), T0 + 5 * MIN), m);
   assert.ok(mergeSeenBadges(reKeyed(m), fresh(), T0 + 5 * MIN).every((c) => c.at === T0));
-  // Two tabs in two of its categories settle on one, rather than taking turns.
   const two = () => ['2', '3'].flatMap((id) => parseSeenBadges(item([withPlaces([A, B, C])]), id, T0));
   const t = mergeSeenBadges([], two(), T0);
   assert.equal(t[0].place.id, '2');
   assert.deepEqual(mergeSeenBadges(t, two(), T0 + MIN), t);
-  // The first tab is in none of its categories: the second says where it was seen.
   const late = [...parseSeenBadges(item([withPlaces([A, B, C])]), '9', T0), ...parseSeenBadges(item([withPlaces([A, B, C])]), '3', T0)];
   assert.equal(mergeSeenBadges([], late, T0)[0].place.id, '3');
   assert.equal(mergeSeenBadges(m, fresh(), T0 + SEEN_AGAIN_MS + 1)[0].at, T0 + SEEN_AGAIN_MS + 1, 'its age still moves, for the cap');
@@ -208,7 +201,6 @@ test('the poll hands over what its live channels listed, two channels included',
   const fetchImpl = async (_u, { body }) => ({ ok: true, status: 200, json: async () => structuredClone(JSON.parse(body).map(answer)) });
   const snap = await fetchSnapshot('t', ['foxtrot', 'echo_247'], fetchImpl, {}, { now: T0 });
   assert.deepEqual(snap.seenBadges.map((c) => [c.name, c.place?.name]), [['GTAVI Launch Celebration', 'Grand Theft Auto VI'], ['OSRS Hardcore Worlds', 'Old School RuneScape']]);
-  // Both lookups failing costs nothing else and hands over nothing.
   const down = async (u, o) => (JSON.parse(o.body)[0].operationName === 'Inventory' ? fetchImpl(u, o) : { ok: false, status: 503, json: async () => [] });
   assert.deepEqual((await fetchSnapshot('t', ['foxtrot'], down, {}, { now: T0 })).seenBadges, []);
 });

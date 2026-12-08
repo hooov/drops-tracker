@@ -1,6 +1,4 @@
-// The invariant in invariants.mjs must fail on the bug it was written for, not only pass. Replays
-// the 2026-11-22 OSRS capture with the stream's category unread, which is what the tracker saw
-// before ChannelDropsCampaigns became the list: "Sub drops only" while RuneScape Bones rose.
+// NOTE: replays the OSRS capture with the stream's category unread, as the tracker saw it before ChannelDropsCampaigns became the list, seen 2026-11-22
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -36,12 +34,10 @@ async function poll(u, prev, i, game) {
   return { snap, s: u(prev, { campaigns: snap.campaigns, rewards: snap.rewards, session: snap.session, sessions: snap.sessions, rewardGroups: snap.rewardGroups, streams }, T + i * 60000) };
 }
 
-test('catches the b0aty miss: Bones rising on a channel read as "Sub drops only"', async () => {
-  // The category reads as none, so the lists cannot place Bones; since point 2 the minutes do.
+test('catches the original miss: Bones rising on a channel read as "Sub drops only"; the category reads as none, so only the minutes place Bones', async () => {
   const a = await poll(realUpdate, undefined, 0, null);
   const b = await poll(realUpdate, a.s, 1, null);
   assert.equal(b.s.streams[0].channelState, 'eligible', 'placed by its rising minutes');
-  // The same poll as the tracker read it before point 2: the check must catch it.
   const miss = structuredClone(b.s);
   Object.assign(miss.streams[0], { channelState: 'sub_only', campaignIds: [] });
   const bad = creditedNotListed(a.snap.sessions, b.snap.sessions, miss);
@@ -50,9 +46,7 @@ test('catches the b0aty miss: Bones rising on a channel read as "Sub drops only"
   assert.match(bad[1], /not in its My Drops/);
 });
 
-// Still a miss, and the wrapper throws on it: a drop no list holds at all, not even Inventory, has
-// no minutes the tracker follows, so its rise cannot be seen to place it (known limit).
-test('the wrapper throws on a credited drop no list holds', () => {
+test('the wrapper throws on a credited drop no list holds, not even Inventory (known limit: its rise cannot place it)', () => {
   const sess = (m) => [{ login: 'charlie', displayName: 'Charlie', dropId: 'orphan', minutes: m, required: 60 }];
   const stream = (i) => ({ tabId: 1, login: 'charlie', channel: { id: '1', login: 'charlie', live: true, campaigns: [], badges: [], subOnly: true }, tab: {}, player: { hasVideo: true, paused: false, ended: false, readyState: 4, currentTime: 100 + i * 60 } });
   const obs = (i) => ({ campaigns: [], rewards: { ids: [], complete: true }, session: sess(1 + i)[0], sessions: sess(1 + i), streams: [stream(i)] });

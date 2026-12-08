@@ -18,7 +18,7 @@ test('every failure to track is visibly not green', () => {
     [{ code: 'stalled', since: NOW - 5 * 60000, message: 'Stuck.' }, 'bad', 'Hung 5m'],
     [{ code: 'idle', lost: true, message: 'Lost.' }, 'warn', 'Stopped'],
     [{ code: 'signed_out' }, 'warn', 'Log in'],
-    // Cannot see: grey dashed "?", not amber (2026-11-20). Still never green.
+    // NOTE: cannot-see reads as a grey dashed "?", not amber and never green, seen 2026-11-20
     [{ code: 'api_changed' }, 'unknown', 'Drops ?'],
     [{ code: 'error', message: 'Could not reach Twitch' }, 'unknown', 'Drops ?'],
   ];
@@ -105,7 +105,6 @@ test('a waiting claim is counted while not earning too, with the percentage', ()
 });
 
 test('the label still falls back to the ring when the row has no room', () => {
-  // The default 340px chat: a 324px row with 307px used, as measured.
   assert.equal(shouldCompact(324, 307, 32, '82%'), true);
   assert.equal(shouldCompact(500, 307, 32, '82%'), false);
 });
@@ -127,13 +126,11 @@ test('no state yet is neutral, not an error', () => {
 });
 
 test('compact decision: real row widths, stable whichever size the chip is at', () => {
-  const others = 173 + 48 + 64; // Measured: points group, settings, send button with margin.
+  const others = 173 + 48 + 64;
   const full = fullWidth('82%');
   const ring = 32;
-  // Twitch's default 340px chat column gives a 324px row: too tight for the label.
   assert.equal(shouldCompact(324, others + ring, ring, '82%'), true);
   assert.equal(shouldCompact(324, others + full, full, '82%'), true);
-  // A wider column fits it.
   assert.equal(shouldCompact(404, others + ring, ring, '82%'), false);
   assert.equal(shouldCompact(404, others + full, full, '82%'), false);
 });
@@ -157,7 +154,7 @@ test('before the first poll the chip says it is checking, not "Not earning right
   assert.doesNotMatch(v.title, /Not earning/);
 });
 
-// Twitch's inventory shows "Connect" for these (all 13 waiting on 2026-11-19), so not "ready to claim".
+// NOTE: Twitch's inventory shows "Connect" for these (all 13 waiting), so not "ready to claim", seen 2026-11-19
 test('earned drops that need a game account connected are not called ready to claim', () => {
   const one = chipView(state({ code: 'idle' }, { active: [], unclaimed: [{ name: 'Token', campaignActive: true, needsConnect: true }] }), NOW);
   assert.equal(one.text, 'Connect');

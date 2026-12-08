@@ -1,5 +1,3 @@
-// "Badges not earned yet" in the Badges tab (drops-tracker#12): the rows, from what the extension
-// stores. Built from the captured answers through the real parsers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -66,7 +64,6 @@ test('a partial owned list never reads as not earned', () => {
     assert.equal(row.kind, 'unknown');
     assert.doesNotMatch(JSON.stringify(row), /of 9/);
   }
-  // Every badge named by a partial list is still proven.
   assert.deepEqual(rows({ state: partly(...evoIds), seen: keep(ofList([EVO])) }), []);
 });
 
@@ -83,7 +80,6 @@ test('a POOL reward is never called not earned, and is proven only by the channe
   assert.deepEqual(brief(rows({ seen, directory })), [['Pokémon Night Out Campaign', 'Cannot tell if earned', ['Pokémon Night Out Themed Poke Ball']]]);
   const claimed = mergeClaimedGroups([], parseClaimedGroups({ data: { channelDropCampaignsProgress: poke.progress } }), T0);
   assert.deepEqual(rows({ seen, directory, claimed }), []);
-  // Not in the sitewide list and no BADGE in it: nothing says it is a badge.
   assert.deepEqual(rows({ seen }), []);
 });
 
@@ -97,10 +93,8 @@ test('GTAVI: missing, unknown and claimed parts together', () => {
   assert.equal(row.more, true);
   const iguana = rows({ state: owning(IGUANA), seen })[0];
   assert.deepEqual([iguana.kind, iguana.missing.map(({ art, ...m }) => m)], ['unknown', [{ name: 'GTA DVD Chest', unknown: true }]]);
-  // Both watch groups proven: hidden, although its sub goal is not (default 2).
   const claimed = [{ campaignId: GTA, groupId: DVD, endAt: T0 + 1e9 }];
   assert.deepEqual(rows({ state: owning(IGUANA), seen, claimed }), []);
-  // The chest finished, the badge not: six badges came out of that chest, so "1 of 2" would be wrong.
   assert.deepEqual(brief(rows({ seen, claimed })), [['GTAVI Launch Celebration', 'Not all earned', ['Golden Iguana']]]);
   assert.equal(rows({ state: owning(IGUANA), seen, claimed: [{ ...claimed[0], endAt: T0 }] }).length, 1, 'an ended flag proves nothing');
   assert.equal(rows({ state: owning(IGUANA), seen, claimed: [{ ...claimed[0], campaignId: 'other' }] }).length, 1);
@@ -120,7 +114,6 @@ test('a campaign only partly read is never counted or hidden', () => {
   const all = rows({ state: owning(...evoIds), seen });
   assert.deepEqual([all.length, all[0].kind, all[0].missing], [1, 'unknown', []]);
   assert.equal(all[0].where, 'Part of this campaign could not be read.', 'never a row that opens to nothing');
-  // The real capture: a drop's Inventory ID is its group's ID, which the likely-earned check joins on.
   const osrsFx = load('highlight-omitted-2026-11-22.json');
   assert.equal(osrsFx.inventory.timeBasedDrops[0].id, osrsFx.channelCampaigns.data.channelDropCampaigns[1].rewardGroups[0].id);
 });
@@ -169,12 +162,10 @@ test('order: not earned, then not seen yet, then unknown; soonest to end first',
 
 test('links: the category once known, the info page until then, nothing otherwise', () => {
   assert.deepEqual(rows({ seen: keep(gtaSeen()) })[0].link, { label: 'Browse Grand Theft Auto VI', href: 'https://www.twitch.tv/directory/game/Grand%20Theft%20Auto%20VI' });
-  // The trimmed capture names no category.
   const bare = rows({ seen: keep(ofList([EVO])), directory: dirOf(sitewide(EVO)) })[0];
   assert.equal(bare.link.label, 'Details');
   assert.equal(rows({ seen: keep(ofList([EVO])) })[0].link, null);
   assert.equal(rows({ seen: keep(ofList([{ ...EVO, detailsURL: 'https://help.twitch.tv/x' }])) })[0].link.href, 'https://help.twitch.tv/x');
-  // Damaged storage cannot put a script in a link.
   assert.equal(rows({ directory: dirOf(sitewide(EVO, { linkUrl: 'javascript:alert(1)' })) })[0].link, null);
 });
 
@@ -195,7 +186,7 @@ test('several categories are said, beside the one linked', () => {
 test('category links: names that break a plain link (checked on Twitch, 2026-11-24)', () => {
   assert.equal(categoryUrl('Just Chatting'), 'https://www.twitch.tv/directory/game/Just%20Chatting');
   assert.equal(categoryUrl('Fate/Grand Order'), 'https://www.twitch.tv/directory/game/Fate%2FGrand%20Order');
-  // A % encoded once answers "Category does not exist"; encoded twice it opens the category.
+  // NOTE: a % encoded once answers "Category does not exist"; encoded twice it opens the category, seen 2026-11-24
   assert.equal(categoryUrl('100% Orange Juice'), 'https://www.twitch.tv/directory/game/100%2525%20Orange%20Juice');
   assert.equal(categoryUrl(''), null);
   assert.equal(categoryUrl(undefined), null);

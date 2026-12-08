@@ -1,10 +1,3 @@
-// Read-only client for the persisted GQL operations twitch.tv itself uses. None of this is a
-// public API, so it is written around how it was seen to fail (docs/twitch-drops-facts.md):
-// - A response can carry good data AND an error on one field. Half of real Inventory calls do.
-// - Hashes retire without notice. Each operation has several candidates, and the extension
-//   learns current ones from Twitch's own page traffic.
-// - Only Inventory is essential. Losing anything else narrows what can be said, not everything.
-
 import { RESERVED } from './chip.js';
 import { MAX_REWARD_GROUPS } from './states.js';
 
@@ -13,13 +6,19 @@ export const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 const TIMEOUT_MS = 10000;
 const RETRY_WAIT_MS = 1500;
 const MAX_CHANNELS = 10;
-const DIRECTORY_MAX = 500; // 142 seen on 2026-11-06.
-const MAX_BADGE_CAMPAIGNS = 10; // One per channel seen on 2026-11-06.
-const MAX_BADGE_DROPS = 20; // Two per campaign seen.
-const MAX_CHANNEL_CAMPAIGNS = 20; // Two seen on one channel (2026-11-19); bounds a dismissed-campaign flood.
+// NOTE: 142 campaigns seen in the list. seen 2026-11-06
+const DIRECTORY_MAX = 500;
+// NOTE: one badge campaign per channel seen. seen 2026-11-06
+const MAX_BADGE_CAMPAIGNS = 10;
+// NOTE: two drops per badge campaign seen. seen 2026-11-07
+const MAX_BADGE_DROPS = 20;
+// NOTE: two seen on one channel; the bound stops a dismissed-campaign flood. seen 2026-11-19
+const MAX_CHANNEL_CAMPAIGNS = 20;
 const MAX_TEXT = 200;
-const MAX_SUB_DROPS = 5; // Sub drops kept per sitewide campaign; one each on 2026-11-29, three on GTAVI's.
-export const MAX_EARNED_GROUPS = 500; // Earned reward groups kept (subEarned); 127 on one account, 2026-11-29.
+// NOTE: sub drops kept per sitewide campaign; one each seen, three on one game's. seen 2026-11-29
+const MAX_SUB_DROPS = 5;
+/** Earned reward groups kept (subEarned); 127 seen on one account, 2026-11-29. */
+export const MAX_EARNED_GROUPS = 500;
 const HASH = /^[0-9a-f]{64}$/;
 
 /** Known good hashes, tried in order. Inventory's second is the one Twitch's page used on 2026-11-06. */
@@ -31,24 +30,22 @@ export const PINNED = {
   DropCurrentSessionContext: ['4d06b702d25d652afb9ef835d2a550031f1cf762b193523a92166f40ea3d142b'],
   DropsHighlightService_AvailableDrops: ['782dad0f032942260171d2d80a654f88bdd0c5a9dddc392e9bc92218a0f42d20'],
   VideoPlayerStreamInfoOverlayChannel: ['198492e0857f6aedead9665c81c5a06d67b25b58034649687124083ff288597d'],
-  // What Twitch's own Inventory page asked on 2026-11-19, with no variables.
+  // NOTE: what Twitch's own Inventory page asked, with no variables. seen 2026-11-19
   ViewerRewardDropInventory: ['828f9f0bdbc735ce3162519717f918b811902984580389a67ad733c684291e62'],
-  // Sent by Twitch's channel page on 2026-11-19 (operation logger), variables { channelID }.
-  // Answers signed out; the only place a creator badge campaign was found that day.
+  // NOTE: sent by the channel page with { channelID }; answers signed out, and the only place a creator badge campaign was found. seen 2026-11-19
   ChannelDropsCampaigns: ['bc073ff0bb13797898f83e93dc8009838545dec95ff7fe92243c8fa3a740f7e7'],
-  // Sent by Twitch's Inventory page on 2026-11-29 (hovjsyy's HAR), no variables: earnedDropRewards,
-  // which the pinned Inventory hashes do not return. For the Sub badges list only.
+  // NOTE: sent by the Inventory page with no variables: earnedDropRewards, which the pinned Inventory hashes do not return. seen 2026-11-29
   BadgeCollectionEarnedRewards: ['e50adec0c34775a3a1706975ff8744d8d767e51e7bbf426571289241576e902d'],
 };
 const REWARD_WAIT_MS = 4000;
 
-// Fields of Inventory that failing does not affect tracking. Seen failing constantly.
+// NOTE: these Inventory fields fail constantly without affecting tracking. seen 2026-11-07
 const OPTIONAL_INVENTORY_FIELDS = new Set(['gameEventDrops', 'gameEventDropsConnection', 'earnedDropRewards']);
 
 export class TwitchError extends Error {
   constructor(kind, message) {
     super(message);
-    this.kind = kind; // auth | api_changed | network | bad_response
+    this.kind = kind;
   }
 }
 
@@ -88,10 +85,7 @@ async function send(headers, body, fetchImpl) {
   }
 }
 
-/**
- * A bad Client-ID and a bad token both give the same 401 when a token is sent, so "Signed out"
- * would be a lie if Twitch rotated its client ID. Without a token they differ: 400 vs 200.
- */
+// NOTE: with a token, a bad Client-ID and a bad token both give 401; without one they differ, 400 vs 200. seen 2026-11-07
 async function clientIdRejected(fetchImpl) {
   try {
     const res = await send(
@@ -135,8 +129,7 @@ async function post(token, ops, fetchImpl) {
   if (res.status === 429) throw new TwitchError('network', 'Twitch is rate limiting requests');
   if (!res.ok) throw new TwitchError('network', `Twitch answered HTTP ${res.status}`);
   let parsed;
-  // The abort timer ends at the headers, so a body that stalls needs its own limit, or the
-  // poll never finishes and every later one waits on it.
+  // WARNING: send's abort timer ends at the headers; a stalled body needs its own limit or every later poll waits on it. seen 2026-11-07
   let bodyTimer;
   const stalled = new Promise((_, reject) => {
     bodyTimer = setTimeout(() => reject(new TwitchError('network', 'Twitch did not answer in time')), TIMEOUT_MS);
@@ -161,10 +154,6 @@ function candidates(name, known) {
   return [...new Set(list.filter((h) => HASH.test(h ?? '')))];
 }
 
-/**
- * Sends each op with its best hash, moving a stale op on to its next candidate. Reports the hash
- * that worked in `working`, so later polls go straight to it.
- */
 async function run(token, ops, ctx) {
   const results = new Array(ops.length);
   const tried = ops.map(() => 0);
@@ -284,14 +273,13 @@ export function parseInventory(item) {
   if (damaged) throw new TwitchError('network', 'Twitch had a service error');
 
   const campaigns = inventory.dropCampaignsInProgress;
-  // Twitch uses null for an empty list. A missing key is the query itself having changed.
+  // NOTE: Twitch uses null for an empty list; a missing key is the query itself having changed. seen 2026-11-07
   if (campaigns === undefined) throw new TwitchError('bad_response', 'Inventory had an unexpected shape');
   if (campaigns === null && errors.length) throw new TwitchError('network', 'Twitch had a service error');
   const raw = campaigns ?? [];
   if (!Array.isArray(raw) || raw.some((c) => !c?.id)) throw new TwitchError('bad_response', 'Inventory had an unexpected shape');
   const list = raw.map((c) => ({ ...c, timeBasedDrops: (c.timeBasedDrops || []).filter(Boolean) }));
-  // Fields moving must not read as "nothing in progress": every drop losing its requirement
-  // or its minutes is the query having changed.
+  // WARNING: every drop losing its requirement or minutes is the query changing, not "nothing in progress". seen 2026-11-07
   const drops = list.flatMap((c) => c.timeBasedDrops);
   const watchDrops = drops.filter((d) => d.requiredMinutesWatched > 0);
   if (drops.length && !drops.some((d) => typeof d.requiredMinutesWatched === 'number')) {
@@ -300,7 +288,7 @@ export function parseInventory(item) {
   if (watchDrops.length && !watchDrops.some((d) => typeof d.self?.currentMinutesWatched === 'number')) {
     throw new TwitchError('bad_response', 'Inventory had an unexpected shape');
   }
-  // The Sub badges list's earned groups must never cost tracking its Inventory.
+  // WARNING: the Sub badges list's earned groups must never cost tracking its Inventory. seen 2026-11-29
   let earned;
   try { earned = parseEarnedGroups(inventory, errors); } catch { earned = null; }
   return { campaigns: list, rewards: parseRewards(inventory, errors), earned };
@@ -313,18 +301,15 @@ const dateOrNull = (value) => {
   const t = Date.parse(value);
   return Number.isNaN(t) ? null : t;
 };
-const clip = (text) => (typeof text === 'string' ? text.slice(0, MAX_TEXT) : text); // Goes in storage.
+const clip = (text) => (typeof text === 'string' ? text.slice(0, MAX_TEXT) : text);
 
 function directoryDrop(c, now) {
-  // Rows are only ever removed on evidence: an unknown status falls back to the dates.
+  // NOTE: rows are only removed on evidence; an unknown status falls back to the dates. seen 2026-11-07
   if (c.status === 'EXPIRED' || c.status === 'UPCOMING') return null;
   const endAt = dateOrNull(c.endAt);
   if (endAt != null && now >= endAt) return null;
   const drops = (c.timeBasedDrops || []).filter(Boolean);
-  // Its sub drops, for the Badges tab's Sub badges (badges.js globalSubDrops). A drop's ID is its
-  // reward group's ID in ChannelDropsCampaigns (OSRS Hardcore Worlds, 2026-11-22 capture and hovjsyy's
-  // stored list, 2026-11-29), so a badge seen there later fills in its name and art.
-  // Bound: MAX_SUB_DROPS per campaign.
+  // NOTE: a drop's ID is its reward group's ID in ChannelDropsCampaigns, so a badge seen there later fills in its name and art (badges.js globalSubDrops). seen 2026-11-29
   const subDrops = drops
     .map((d) => ({ id: typeof d.id === 'string' ? d.id.slice(0, MAX_TEXT) : '', subs: positive(d.requiredSubs, MAX_REPEATS) }))
     .filter((d) => d.id && d.subs != null)
@@ -339,7 +324,7 @@ function directoryDrop(c, now) {
     startAt: dateOrNull(c.startAt),
     endAt,
     drops: drops.length,
-    // Drops in a campaign tick together (measured), so the longest is the whole campaign's time.
+    // NOTE: drops in a campaign tick together (measured), so the longest is the whole campaign's time. seen 2026-11-07
     minutes: Math.max(0, ...drops.map((d) => d.requiredMinutesWatched || 0)),
     subs: drops.some((d) => d.requiredSubs > 0),
     ...(subDrops.length ? { subDrops } : {}),
@@ -377,8 +362,7 @@ export function parseDirectory(item, now) {
   if (isStale(item)) throw new TwitchError('api_changed', 'Twitch changed its API');
   const errors = errorsOf(item);
   const user = item?.data?.currentUser;
-  // Logged out gives a null user with errors only on the rewards. An error on the user itself is
-  // Twitch failing while you are logged in.
+  // NOTE: logged out gives a null user with errors only on the rewards; an error on the user itself is Twitch failing while logged in. seen 2026-11-07
   if (user === null && !errors.some((e) => e?.path?.[0] === 'currentUser')) {
     throw new TwitchError('auth', 'Not logged in to Twitch');
   }
@@ -389,13 +373,13 @@ export function parseDirectory(item, now) {
   if (raw === undefined) throw new TwitchError('bad_response', 'Campaign list had an unexpected shape');
   const list = (Array.isArray(raw) ? raw : []).filter((c) => c?.id && c.name);
   if (raw !== null && !Array.isArray(raw)) throw new TwitchError('bad_response', 'Campaign list had an unexpected shape');
-  // Fields moving must not read as "nothing to watch": every row losing them is the query changing.
+  // WARNING: every row losing these fields is the query changing, not "nothing to watch". seen 2026-11-07
   const incomplete = !list.some((c) => c.game?.displayName)
     || !list.flatMap((c) => c.timeBasedDrops || []).some((d) => typeof d?.requiredMinutesWatched === 'number');
   if ((raw?.length && !list.length) || (list.length && incomplete)) {
     throw new TwitchError('bad_response', 'Campaign list had an unexpected shape');
   }
-  // Only the drops decide whether the list is usable. Rewards failing just leaves them out.
+  // NOTE: only the drops decide whether the list is usable; rewards failing just leaves them out. seen 2026-11-07
   const rewards = Array.isArray(item.data.rewardCampaignsAvailableToUser) ? item.data.rewardCampaignsAvailableToUser : [];
   const campaigns = [
     ...rewards.map((r) => directoryReward(r, now)),
@@ -411,25 +395,15 @@ function parseChannel(login, item) {
   const unknown = { id: null, login, displayName: login, live: false, campaigns: [], unknown: true };
   if (errorsOf(item).length || !item?.data || !('user' in item.data)) return unknown;
   const u = item.data.user;
-  if (u === null) return { ...unknown, unknown: false }; // Not a channel, such as a new site route.
+  // NOTE: a null user is not a channel, such as a new site route. seen 2026-11-07
+  if (u === null) return { ...unknown, unknown: false };
   if (!u.id || !('stream' in u)) return unknown;
   return { id: u.id, login, displayName: u.displayName || login, live: !!u.stream, campaigns: [] };
 }
 
 export const CREATOR_BADGE_BRAND = 'CREATOR_LED_BADGE_CAMPAIGN';
 
-/**
- * Where a group says it can earn. Every group captured names it: GTAVI's (2026-11-19) and an OSRS
- * watch drop's (2026-11-22) list `categories` with `channels: null`; a channel badge (2026-11-19)
- * lists `channels` with `categories: []`. Each list, when it has entries, has to include this
- * stream: its channel, and the category it is live in now (VideoPlayerStreamInfoOverlayChannel's
- * broadcastSettings.game; Twitch credits "while they're live in {Category}"). A group naming
- * neither is placed here only on a channel's own badge (ownBadge), which this channel's answer
- * lists as its own: it was listed before this rule, and a missed badge is the failure nobody
- * sees (audit, 2026-11-22). Any other such group: nothing says it can earn here.
- * gameId: the category's ID, null when Twitch says the stream has none, undefined when its answer
- * could not say (the field gone). Returns null, undecided, when only the category could decide.
- */
+// NOTE: captured groups list `categories` with `channels: null` (game drops) or `channels` with `categories: []` (channel badge); each non-empty list must include this stream. A group naming neither is placed only for a channel's own badge, as a missed badge is the failure nobody sees. gameId null means no category, undefined unreadable (returns null, undecided). seen 2026-11-22
 function earnsHere(crit, channelId, gameId, ownBadge = false) {
   const has = (list, id) => list.some((k) => k?.id === id);
   const channels = Array.isArray(crit?.channels) && crit.channels.length ? crit.channels : null;
@@ -441,30 +415,13 @@ function earnsHere(crit, channelId, gameId, ownBadge = false) {
   return gameId !== null && has(categories, gameId);
 }
 
-/**
- * The campaigns ChannelDropsCampaigns lists for a channel, for each group that earns here
- * (earnsHere). The highlight answer (applyCampaigns) leaves campaigns out for reasons it does not
- * give, one bug report each: a channel's own badge (2026-11-19), a campaign whose chat highlight
- * was dismissed (2026-11-20), a watch campaign in the stream's own game, never dismissed
- * (2026-11-22, an OSRS channel read "Sub drops only" while Twitch credited it there). So this
- * answer is the list, and a campaign both list keeps the highlight answer's richer shape.
- * Badges are picked by brandName, not by game: GTAVI's campaign has game null here too. Added in
- * the shapes applyCampaigns gives, so the Badges tab and the reward inventory join (group ID =
- * drop ID, confirmed on that badge) work unchanged.
- * Because this is the list, not reading it is not "nothing here": when it fails, answers with an
- * error (good data beside it is still read), or a group could not be placed for want of the
- * stream's category, and nothing earnable was found, the channel is unknown. Read as the highlight
- * answer alone, the OSRS channel above went back to "Sub drops only" with its drop rising (audit,
- * 2026-11-22). With something earnable found it stays readable, marked badgeLookupFailed.
- */
-// No default for gameId: a default would turn undefined (category unreadable) into null (none).
+// NOTE: this answer is the campaign list; the highlight answer (applyCampaigns) leaves campaigns out unexplained (own badge, dismissed highlight, an OSRS watch campaign read "Sub drops only"). Failing, erroring or unplaceable with nothing earnable found makes the channel unknown. Badges are picked by brandName, not game. seen 2026-11-22
+// NOTE: no default for gameId: a default would turn undefined (category unreadable) into null (none). seen 2026-11-22
 function applyChannelCampaigns(channel, item, now, gameId) {
   const c = channel;
   if (c.unknown) return;
   const failed = errorsOf(item).length > 0;
-  // null with no error is Twitch's "none": 5 of 6 live channels without drops answered exactly
-  // that (captured signed out, 2026-11-22). A missing key, another shape, or null beside an error
-  // is a failed lookup.
+  // NOTE: null with no error is Twitch's "none" (5 of 6 live channels without drops, signed out); a missing key, another shape, or null beside an error is a failed lookup. seen 2026-11-22
   const raw = item?.data?.channelDropCampaigns;
   const list = raw === null && !failed ? [] : raw;
   c.badges ||= [];
@@ -486,11 +443,7 @@ function applyChannelCampaigns(channel, item, now, gameId) {
     const here = placed.filter(([, at]) => at === true).map(([g]) => g);
     if (!here.length) continue;
     if (!badge) {
-      // A campaign listed for another game, or one whose groups name no place, could otherwise
-      // read as a channel that should be earning: a false stall. A finished drop is still judged
-      // by Inventory and the earned rewards, as for any game campaign. An ended one is left out:
-      // whether this answer keeps ended campaigns is unmeasured, and one would turn "No Drops"
-      // into "Not counting yet" on a channel that cannot earn (review, 2026-11-20).
+      // NOTE: an ended campaign is left out; whether this answer keeps them is unmeasured, and one would turn "No Drops" into "Not counting yet". seen 2026-11-20
       if (ended) continue;
       addListedCampaign(c, x, here, x.game?.displayName || x.game?.name || null);
       have.add(x.id);
@@ -527,19 +480,10 @@ function applyChannelCampaigns(channel, item, now, gameId) {
   if ((failed || undecided) && !c.campaigns.length) c.unknown = true;
 }
 
-/**
- * A non-badge campaign ChannelDropsCampaigns lists and DropsHighlightService left out, for its
- * groups that earn here. Without it, on 2026-11-20 (GTAVI, highlight dismissed) the channel read
- * "No Drops" and the session's GTAVI running total (637) was taken for a finished drop; on
- * 2026-11-22 (OSRS, not dismissed) it read "Sub drops only". Shaped like applyCampaigns' entry;
- * the group IDs and reward IDs here are the drop IDs and benefit IDs there (compared 2026-11-20).
- * game is null in this answer for GTAVI, so a repeating group stands in for Twitch's
- * isRewardCampaign flag: its session minutes are a running total either way.
- */
+// NOTE: without this a dismissed-highlight channel read "No Drops" and a session running total was taken for a finished drop; group and reward IDs here equal applyCampaigns' drop and benefit IDs. game is null for GTAVI here, so a repeating group stands in for isRewardCampaign. seen 2026-11-20
 function addListedCampaign(c, x, here, game) {
   const watch = here.filter((g) => g.progressCriteria.requirementType === 'WATCH' && g.progressCriteria.requirements?.minutesWatched > 0);
   if (!watch.length) {
-    // Sub drops only: "Sub only", as the highlight answer would have made it, not "No Drops".
     if (!c.campaigns.length && here.some((g) => g.progressCriteria.requirementType === 'SUB')) c.subOnly = true;
     return;
   }
@@ -567,9 +511,12 @@ function addListedCampaign(c, x, here, game) {
   });
 }
 
-export const MAX_SEEN_BADGES = 100; // Badge campaigns remembered from opened channels (seenBadges).
-const MAX_SEEN_REWARDS = 40; // Watch groups, and rewards, kept per campaign. Nine seen on one (2026-11-23).
-export const SEEN_AGAIN_MS = 6 * 3600000; // How often an unchanged campaign's age is written again.
+/** Badge campaigns remembered from opened channels (seenBadges). */
+export const MAX_SEEN_BADGES = 100;
+// NOTE: watch groups, and rewards, are kept per campaign; nine seen on one. seen 2026-11-23
+const MAX_SEEN_REWARDS = 40;
+/** How often an unchanged campaign's age is written again. */
+export const SEEN_AGAIN_MS = 6 * 3600000;
 
 /**
  * Badge campaigns a channel lists, for the "Badges not earned yet" list (drops-tracker#12): sitewide
@@ -588,17 +535,12 @@ export function parseSeenBadges(item, gameId, now) {
   return list.map((x) => seenBadge(x, gameId, now)).filter(Boolean);
 }
 
-// Bound on each number kept of a group: a year of minutes or seconds, or that many repeats.
 const YEAR_MINUTES = 365 * 24 * 60;
 const YEAR_SECONDS = YEAR_MINUTES * 60;
 const MAX_REPEATS = 1000;
 const positive = (n, max) => (Number.isFinite(n) && n > 0 && n <= max ? n : null);
 
-/**
- * How often a watch group repeats. times: 1 once, null when it cannot be read, which must not read
- * as once. all: one reward for doing every repeat (Evolutions), where GTAVI gives one per repeat
- * (captured 2026-11-23 and 11-19); false too with a last-chance extension, whose rule is not known.
- */
+// NOTE: times null (unreadable) must not read as once; `all` is one reward for doing every repeat (Evolutions) where GTAVI gives one per repeat, and false with a last-chance extension, whose rule is unknown. seen 2026-11-23
 function seenRepeats(crit) {
   const r = crit.repeatableConfig;
   if (r === null) return { times: 1 };
@@ -615,7 +557,8 @@ function seenBadge(x, gameId, now) {
   const endAt = dateOrNull(x?.endAt);
   if (typeof x?.id !== 'string' || !x.id || typeof x.name !== 'string' || !x.name) return null;
   if (x.brandName === CREATOR_BADGE_BRAND || !Array.isArray(x.rewardGroups)) return null;
-  if (endAt == null || endAt <= now) return null; // No end date: nothing would ever drop it.
+  // NOTE: with no end date nothing would ever drop it. seen 2026-11-24
+  if (endAt == null || endAt <= now) return null;
   const groups = [];
   const places = new Map();
   let room = MAX_SEEN_REWARDS;
@@ -657,7 +600,7 @@ function seenBadge(x, gameId, now) {
   }
   const badge = groups.some((g) => g.rewards.some((r) => r.badge));
   if (!groups.length || (!badge && x.game !== null)) return null;
-  // Evolutions lists 21 categories (2026-11-23): the one it was seen in is where a channel had it.
+  // NOTE: Evolutions lists 21 categories; the one it was seen in is where a channel had it. seen 2026-11-23
   const seenIn = !someChannels && places.has(gameId);
   const placeId = someChannels ? undefined : seenIn ? gameId : places.keys().next().value;
   return {
@@ -680,7 +623,7 @@ function seenBadge(x, gameId, now) {
   };
 }
 
-/** JSON with every object's keys in order: chrome.storage gives them back sorted, so plain JSON never matches. */
+// NOTE: chrome.storage gives object keys back sorted, so plain JSON never matches; this stringifies with keys in order. seen 2026-11-24
 const sorted = (value) => JSON.stringify(value, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
   : v));
@@ -695,7 +638,7 @@ export function mergeSeenBadges(stored, fresh, now) {
   for (const c of Array.isArray(stored) ? stored : []) {
     if (c?.id && now < c.endAt && Array.isArray(c.groups) && c.groups.length) out.set(c.id, c);
   }
-  // Two tabs listing one campaign in two categories: one of them, the same every poll.
+  // NOTE: two tabs listing one campaign in two categories keep one of them, the same every poll. seen 2026-11-24
   const first = new Map();
   for (const f of Array.isArray(fresh) ? fresh : []) if (!first.get(f.id)?.seenIn && (f.seenIn || !first.has(f.id))) first.set(f.id, f);
   for (const f of first.values()) {
@@ -721,13 +664,13 @@ function applyCampaigns(channel, item) {
   }
   const drops = (raw || []).flatMap((x) => x?.timeBasedDrops || []);
   if (drops.length && !drops.some((d) => typeof d?.requiredMinutesWatched === 'number')) {
-    c.unknown = true; // The field moved. Without this it would read as "no Drops here".
+    // WARNING: the field moved; without this it would read as "no Drops here". seen 2026-11-07
+    c.unknown = true;
     return;
   }
-  // Sub-only campaigns never gain from watching, so they must not count as eligible.
+  // NOTE: sub-only campaigns never gain from watching, so they must not count as eligible. seen 2026-11-07
   const watchable = (raw || []).filter((x) => watchDropsOf(x).length > 0);
   c.subOnly = !watchable.length && (raw || []).length > 0;
-  // The Badges tab shows sub drops too, which never gain from watching. Rebuilt every poll.
   c.badges = (raw || []).filter((x) => x?.id && x.game === null).slice(0, MAX_BADGE_CAMPAIGNS).map((x) => ({
     id: x.id,
     name: x.name,
@@ -744,13 +687,9 @@ function applyCampaigns(channel, item) {
     id: x.id,
     name: x.name,
     benefitIds: benefitIds(x),
-    // A channel's own badge has an explicit null game, and Inventory never lists it (measured).
-    // Exactly null: if the field ever goes missing, a game campaign must not fall silent.
+    // WARNING: a channel's own badge has an explicit null game, never listed by Inventory; test exactly null so a missing field cannot silence a game campaign. seen 2026-11-07
     channelOwned: x.game === null,
-    // Twitch's own flag, on a campaign with a game. Its daily drop reports a running total, and its
-    // other watch drop can be a final reward locked behind every other one (2026-11-19, captured,
-    // sitewide, game "Special Events"). A channel badge carries the same flag, but its session
-    // minutes are real progress (measured 2026-11-06), so it is left out.
+    // NOTE: isRewardCampaign campaigns report a running total on the daily drop, and another watch drop can be a final reward locked behind the rest; a channel badge carries the flag but its session minutes are real progress, so it is left out. seen 2026-11-19
     rewardCampaign: x.summary?.isRewardCampaign === true && x.game !== null,
     game: x.game?.displayName || null,
     endAt: x.endAt,
@@ -767,16 +706,8 @@ function applyCampaigns(channel, item) {
   }));
 }
 
-/**
- * Watch progress from Twitch's reward inventory (`ViewerRewardDropInventory`, the query its own
- * Inventory page makes). It covers channel badges and reward campaigns, which Inventory leaves out,
- * and for a repeating drop it has the 24-hour window that the session's running total does not
- * (captured 2026-11-19: 60 of 60 in a window that had ended, one grant of six, while the session
- * read 250). Only the fields the tracker uses are kept: no sub counts, no reward names.
- * Returns null when the answer cannot be read, which means unknown, never "nothing in progress".
- * A campaign missing from it is unknown too: a badge already claimed was not listed.
- */
-export const MAX_DAY_GROUPS = 20; // Repeating reward groups whose day rewards are kept (dayRewards).
+/** Repeating reward groups whose day rewards are kept (dayRewards). */
+export const MAX_DAY_GROUPS = 20;
 const MAX_DAYS = 31;
 const MAX_NAME = 100;
 
@@ -805,8 +736,7 @@ export function parseDayRewards(item) {
       const pool = g.rewards.length === 1 ? g.rewards[0]?.pool?.rewards : null;
       const source = Array.isArray(pool) && pool.length === times ? pool : g.rewards;
       const days = source.slice(0, MAX_DAYS).map((r) => ({ name: typeof r?.name === 'string' ? r.name.slice(0, MAX_NAME) : '', image: httpsOr(r?.thumbnailURL) }));
-      // One reward for every day names no day: the list's own reward stands, and it would take a
-      // slot (2026-11-22: 10 single-reward Pokémon groups out of 20).
+      // NOTE: one reward for every day names no day; the list's own reward stands and it would take a slot (10 single-reward groups out of 20). seen 2026-11-23
       if (days.length < 2 || !days.some((d) => d.name)) continue;
       out.push({ campaignId: c.id, groupId: g.id, endAt: dateOrNull(c.endAt), days });
       if (out.length >= MAX_DAY_GROUPS) return out;
@@ -826,7 +756,8 @@ export function mergeDayRewards(stored, parsed, now) {
     .slice(-MAX_DAY_GROUPS);
 }
 
-export const MAX_CLAIMED_GROUPS = 100; // Reward groups remembered as claimed (claimedGroups). Ten seen on one channel.
+/** Reward groups remembered as claimed (claimedGroups). Ten seen on one channel, 2026-11-23. */
+export const MAX_CLAIMED_GROUPS = 100;
 
 /**
  * Reward groups the DropChannelCampaignsProgress answer calls finished for this viewer: CLAIMED,
@@ -850,9 +781,9 @@ export function parseClaimedGroups(item) {
       const crit = g?.progressCriteria;
       if (typeof g?.id !== 'string' || crit?.requirementType !== 'WATCH') continue;
       listed.push(claimKey(c.id, g.id));
-      // No end date: nothing would ever drop the flag.
+      // NOTE: with no end date nothing would ever drop the flag. seen 2026-11-23
       if (endAt == null || g.self?.status !== 'CLAIMED') continue;
-      // A repeating group may read CLAIMED after each day's grant, so every repeat has to be.
+      // NOTE: a repeating group may read CLAIMED after each day's grant, so every repeat has to be granted. seen 2026-11-23
       if (crit.repeatableConfig && !(crit.repeatableConfig.repeatableTimes > 0 && g.self.grantCount >= crit.repeatableConfig.repeatableTimes)) continue;
       claimed.push({ campaignId: c.id, groupId: g.id, endAt });
     }
@@ -872,33 +803,23 @@ export function mergeClaimedGroups(stored, parsed, now) {
     .slice(-MAX_CLAIMED_GROUPS);
 }
 
-export const MAX_SEEN_SUBS = 60; // Sub badges remembered from opened channels (seenSubBadges).
+/** Sub badges remembered from opened channels (seenSubBadges). */
+export const MAX_SEEN_SUBS = 60;
 const MAX_SUB_ART = 6;
 
-/**
- * A reward that is a badge: one, or a chest (POOL) whose pool is known and holds only badges. Twitch
- * says "purchasing or gifting subscriptions", so a sub group has no separate gift kind. In
- * ChannelDropsCampaigns a POOL comes without its pool (2026-11-19 capture), so GTAVI's sub badge
- * chests are told from its sub emote chests only in DropChannelCampaignsProgress.
- */
+// NOTE: in ChannelDropsCampaigns a POOL comes without its pool, so sub badge chests are told from sub emote chests only in DropChannelCampaignsProgress. seen 2026-11-19
 const subBadgeReward = (r) => r?.distributionType === 'BADGE'
   || (r?.distributionType === 'POOL' && Array.isArray(r.pool?.rewards) && r.pool.rewards.length > 0
     && r.pool.rewards.every((x) => x?.distributionType === 'BADGE'));
 
-/**
- * Sub badges (reward groups with requirementType SUB and a badge reward) in a list of campaigns:
- * ChannelDropsCampaigns' channelDropCampaigns, or DropChannelCampaignsProgress' list as the channel
- * page receives it. Sitewide and game ones only: a channel's own (CREATOR_BADGE_BRAND) is left out,
- * since hovjsyy wants the global ones. The Badges tab only lists them: subs never come from watching. Kept: names, art, sub count, dates, IDs. Not the
- * channel, nor any progress. [] when unreadable. Bound: MAX_SEEN_SUBS, MAX_SUB_ART, MAX_NAME.
- */
 function subBadgesIn(list, now) {
   const out = [];
   for (const x of Array.isArray(list) ? list : []) {
     const endAt = dateOrNull(x?.endAt);
     if (typeof x?.id !== 'string' || !x.id || typeof x.name !== 'string' || !Array.isArray(x.rewardGroups)) continue;
-    if (endAt == null || endAt <= now) continue; // No end date: nothing would ever drop it.
-    if (x.brandName === CREATOR_BADGE_BRAND) continue; // A channel's own badge: not a global one.
+    // NOTE: with no end date nothing would ever drop it. seen 2026-11-29
+    if (endAt == null || endAt <= now) continue;
+    if (x.brandName === CREATOR_BADGE_BRAND) continue;
     for (const g of x.rewardGroups) {
       const crit = g?.progressCriteria;
       if (typeof g?.id !== 'string' || !g.id || crit?.requirementType !== 'SUB') continue;
@@ -911,7 +832,7 @@ function subBadgesIn(list, now) {
         id: g.id,
         campaignId: x.id,
         campaign: text(x.name),
-        // A chest's own name is the same for every sub count (GTA Sub Badge Chest); its group's is not.
+        // NOTE: a chest's own name is the same for every sub count (GTA Sub Badge Chest); its group's is not. seen 2026-11-29
         name: (reward.distributionType === 'POOL' && text(g.name)) || text(reward.name) || text(g.name) || text(x.name),
         art: pool.map((r) => httpsOr(r?.thumbnailURL)).filter(Boolean).slice(0, MAX_SUB_ART),
         rewardIds: reward.distributionType === 'BADGE' && typeof reward.id === 'string' ? [reward.id] : [],
@@ -943,7 +864,6 @@ export function parsePageSubBadges(item, now) {
   const done = [];
   const listed = [];
   for (const c of list) {
-    // A channel's own badge is never listed, so nothing is kept about it either.
     if (typeof c?.id !== 'string' || !Array.isArray(c.rewardGroups) || c.brandName === CREATOR_BADGE_BRAND) continue;
     const endAt = dateOrNull(c.endAt);
     for (const g of c.rewardGroups) {
@@ -958,10 +878,9 @@ export function parsePageSubBadges(item, now) {
   return { badges: subBadgesIn(list, now), claimed: done, listed };
 }
 
-// Every global badge, titles and images only. Answered signed out with no integrity check
-// (2026-11-29), unlike every query that names a campaign's rewards. No token is sent.
+// NOTE: answered signed out with no integrity check, unlike every query that names a campaign's rewards; no token is sent. seen 2026-11-29
 const GLOBAL_BADGES_QUERY = 'query GlobalBadges { badges { id setID version title imageURL(size: QUADRUPLE) } }';
-const MAX_MATCHED_ART = 4; // Badges per campaign (Horde and Alliance: 2).
+const MAX_MATCHED_ART = 4;
 
 /** Twitch's global badges ({ title, setID, art }), or null when not readable. Never throws. */
 export function parseGlobalBadges(item) {
@@ -973,14 +892,12 @@ export function parseGlobalBadges(item) {
     .filter((b) => b.art);
 }
 
-/** Signed-out GQL POST (Client-ID only, no token) with body timeout. null on any failure. */
 async function postSignedOut(payload, fetchImpl = fetch) {
   let bodyTimer;
   try {
     const res = await send({ 'Client-ID': CLIENT_ID, 'Content-Type': 'text/plain' }, JSON.stringify(payload), fetchImpl);
     if (!res.ok) return null;
-    // send's abort timer ends at the headers: a stalled body gets its own limit, as in run(), or the
-    // sitewide list waiting on this is never saved.
+    // WARNING: send's abort timer ends at the headers; a stalled body needs its own limit or the sitewide list waiting on this is never saved. seen 2026-11-29
     const stalled = new Promise((resolve) => { bodyTimer = setTimeout(() => resolve(null), TIMEOUT_MS); });
     return await Promise.race([res.json(), stalled]);
   } catch {
@@ -995,10 +912,7 @@ export async function fetchGlobalBadges(fetchImpl = fetch) {
   return parseGlobalBadges(await postSignedOut({ query: GLOBAL_BADGES_QUERY }, fetchImpl));
 }
 
-// Live channels in a game category, signed out with no integrity check (measured 2026-12-01).
-// Used on directory Load to ask ChannelDropsCampaigns for global game badge campaigns so watch vs
-// sub method, exact badge names, reward IDs and badge art resolve without opening a stream tab.
-// sort: RECENT returns streams even when VIEWER_COUNT returned 0 on Fallout 76 (2026-12-01).
+// NOTE: live channels in a game category answer signed out with no integrity check; sort RECENT returns streams even when VIEWER_COUNT returned 0 on one game. seen 2026-12-01
 const GLOBAL_BADGE_OWNER = 'Twitch Gaming';
 export const MAX_RESOLVE_GAMES = 20;
 const MAX_RESOLVE_CHANNELS_PER_GAME = 2;
@@ -1111,8 +1025,7 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
   }
   if (!dropAnswers) return empty;
 
-  // Prefer the richest entry per campaign (e.g. a monetized channel with more=true over a
-  // non-monetized channel that omitted a sub group).
+  // NOTE: the richest entry per campaign wins, e.g. a monetized channel with more=true over a non-monetized one that omitted a sub group. seen 2026-12-01
   const byWatch = new Map();
   const bySub = new Map();
   for (let i = 0; i < checks.length; i++) {
@@ -1126,7 +1039,7 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
         if (!prev || b.groups.length > prev.groups.length || (b.more && !prev.more)) byWatch.set(b.id, b);
       }
     } catch {
-      // One bad channel answer must not lose the rest.
+      // NOTE: one bad channel answer must not lose the rest. seen 2026-12-01
     }
     try {
       for (const s of parseSubBadges(ans, now)) {
@@ -1135,7 +1048,7 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
         if (!bySub.has(key)) bySub.set(key, s);
       }
     } catch {
-      // The same.
+      // NOTE: the same as above, one bad answer loses nothing else. seen 2026-12-01
     }
   }
   return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()] };
@@ -1182,8 +1095,7 @@ export function matchGlobalBadges(directory, badges) {
 export function mergeSubBadges(stored, fresh, now) {
   const key = (x) => claimKey(x.campaignId, x.id);
   const out = new Map();
-  // scope 'channel': a channel's own sub badge, stored by the first build of this list (a65ef65,
-  // 2026-11-29, found in hovjsyy's storage). Only global ones are listed now, so it goes at the next write.
+  // NOTE: scope 'channel' entries were stored by the first build of this list; only global ones are listed now, so they go at the next write. a65ef65, seen 2026-11-29
   for (const x of Array.isArray(stored) ? stored : []) if (x?.id && x.campaignId && now < x.endAt && x.scope !== 'channel') out.set(key(x), x);
   for (const f of Array.isArray(fresh) ? fresh : []) {
     const old = out.get(key(f));
@@ -1236,7 +1148,7 @@ export function parseRewardInventory(item) {
       groups.push({
         campaignId: c.id,
         id: g.id,
-        // A channel's own badge campaign, as Twitch's client tells them apart (2026-11-19).
+        // NOTE: the brand name is how Twitch's client tells a channel's own badge campaign apart. seen 2026-11-19
         badge: c.brandName === 'CREATOR_LED_BADGE_CAMPAIGN',
         required,
         minutes: typeof g.self.currentMinutesWatched === 'number' ? g.self.currentMinutesWatched : null,
@@ -1271,11 +1183,7 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
   const { campaigns, rewards, earned } = parseInventory(first[0]);
   const channels = {};
   unique.forEach((login, i) => { channels[login] = parseChannel(login, first[i + 1]); });
-  // The category each stream is in, for earnsHere, and as channel.gameId for the tracker (Twitch's
-  // public category ID; tracker state copies named fields only, so it is not stored). Bound: one
-  // per looked-up channel. null: Twitch says none (game
-  // null). undefined: the answer cannot say (broadcastSettings or its game field gone, or not an
-  // ID), which must not read as "no category": that is "Sub drops only" with a drop rising.
+  // WARNING: undefined (answer cannot say) must not read as null (Twitch says no category): that is "Sub drops only" with a drop rising. seen 2026-11-22
   const gameOf = (u) => {
     const bs = u?.broadcastSettings;
     if (!bs || typeof bs !== 'object' || !('game' in bs)) return undefined;
@@ -1284,12 +1192,11 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
   };
   const gameIds = new Map(unique.map((login, i) => [login, gameOf(first[i + 1]?.data?.user)]));
 
-  // The session query needs a channel ID with a campaign: empty gives null, an unrelated ID
-  // gives a zeroed session. So ask per channel and keep the first real one.
+  // NOTE: the session query needs a channel ID with a campaign (empty gives null, an unrelated ID a zeroed session), so ask per channel and keep the first real one. seen 2026-11-07
   const liveChannels = Object.values(channels).filter((c) => c.id && c.live);
   const sessions = [];
-  const seenBadges = []; // For the badge list only (background.js, storage seenBadges): tracking never reads it.
-  const seenSubBadges = []; // For the Sub badges list only (storage seenSubBadges). Bound: MAX_SEEN_SUBS per channel, merged.
+  const seenBadges = [];
+  const seenSubBadges = [];
   if (liveChannels.length) {
     try {
       const second = await run(token, liveChannels.flatMap((c) => [
@@ -1300,42 +1207,38 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
       liveChannels.forEach((c, i) => {
         applyCampaigns(c, second[i * 3]);
         applyChannelCampaigns(c, second[i * 3 + 2], options.now ?? Date.now(), gameIds.get(c.login));
-        // For the tracker: a drop placed on this channel by its minutes ends when this changes.
         c.gameId = gameIds.get(c.login);
         try {
           seenBadges.push(...parseSeenBadges(second[i * 3 + 2], c.gameId, options.now ?? Date.now()));
         } catch {
-          // A shape never seen must not cost this poll its channels, which the outer catch would.
+          // WARNING: a shape never seen must not cost this poll its channels, which the outer catch would. seen 2026-11-24
         }
         try {
           seenSubBadges.push(...parseSubBadges(second[i * 3 + 2], options.now ?? Date.now()));
         } catch {
-          // The same.
+          // NOTE: the same as above. seen 2026-11-29
         }
         const sessionAnswer = second[i * 3 + 1];
-        // The only source of a badge's minutes. Its query failing is not Twitch reporting none.
+        // NOTE: the session is the only source of a badge's minutes; its query failing is not Twitch reporting none. seen 2026-11-07
         if (errorsOf(sessionAnswer).length && c.campaigns.some((x) => x.channelOwned)) c.unknown = true;
         const seen = normalizeSession(sessionAnswer?.data?.currentUser?.dropCurrentSession);
         if (seen) sessions.push(seen);
       });
     } catch (e) {
       if (e instanceof TwitchError && e.kind === 'auth') throw e;
-      liveChannels.forEach((c) => { c.unknown = true; }); // Progress is fine; only eligibility is unseen.
+      liveChannels.forEach((c) => { c.unknown = true; });
     }
   }
 
-  // Asked when an open channel offers a campaign Inventory leaves out, and while any channel is
-  // live at least every 15 minutes (options.askRewards), so a badge Twitch credits but no channel
-  // lists still shows up. A request of its own, so it can never cost the poll: every failure,
-  // 401 and 429 included, is "unknown".
+  // WARNING: a request of its own so it can never cost the poll: every failure, 401 and 429 included, is "unknown". seen 2026-11-19
   let rewardGroups;
-  let subProgress; // The same answer's sub groups, for the Sub badges list only. Same undefined and null.
+  let subProgress;
   const inventoryIds = new Set(campaigns.map((c) => c.id));
   if ((liveChannels.length && options.askRewards) || liveChannels.some((c) => (c.campaigns || []).some((x) => !inventoryIds.has(x.id)))) {
-    // A slow answer must not hold the poll: after REWARD_WAIT_MS it counts as unknown.
+    // NOTE: a slow answer must not hold the poll; after REWARD_WAIT_MS it counts as unknown. seen 2026-11-19
     let timer;
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REWARD_WAIT_MS); });
-    // The sub list must never cost tracking its reward inventory.
+    // WARNING: the sub list must never cost tracking its reward inventory. seen 2026-11-29
     const subsOf = (answer) => { try { return parseSubProgress(answer); } catch { return null; } };
     try {
       const asked = run(token, [{ name: 'ViewerRewardDropInventory', variables: {} }], ctx)
@@ -1351,11 +1254,9 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
     }
   }
 
-  // Earned rewards, for the Sub badges list only (options.askEarned: background.js earnedDue). Inventory
-  // gives them only on Twitch's newer hash, so they are asked on their own, capped like the reward
-  // inventory and never able to cost the poll: any failure is null, "not read".
+  // NOTE: Inventory gives earned rewards only on Twitch's newer hash, so they are asked on their own, capped, and any failure is null ("not read"). seen 2026-11-29
   let earnedList = earned;
-  let askedEarned = false; // Whether it was really sent, for background.js's rate limit.
+  let askedEarned = false;
   if (!Array.isArray(earnedList) && options.askEarned) {
     askedEarned = true;
     let timer;

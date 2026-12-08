@@ -14,7 +14,7 @@ const rows = (from, n, over = {}) => Array.from({ length: n }, (_, i) => row(fro
 const at = (m) => m * 60000;
 
 test('the extension ID of an unpacked folder is the hash of its path', () => {
-  // The ID Brave gave an extension loaded from that folder (throwaway profile, 2026-11-23).
+  // NOTE: the ID Brave gave an extension loaded from that folder, throwaway profile, seen 2026-11-23
   assert.equal(unpackedId('C:\\Users\\Public\\drops-id-test', 'win32'), 'bmmjpfanioblfkeneihmbclcpobgpnnm');
   assert.match(unpackedId('/home/me/ext', 'linux'), /^[a-p]{32}$/);
 });
@@ -138,7 +138,6 @@ test('nothing to compare is not a match', () => {
   const gone = compareBundle(historyOf(b).filter((h) => h.key !== 'state'), b);
   assert.equal(gone.match, null);
   assert.match(gone.lines[0], /no longer stored/);
-  // A later answer has replaced the bundle's day rewards too, so a different one there proves nothing.
   const later = compareBundle([{ seq: 2, key: 'dayRewards', value: '[]' }, ...historyOf(b).filter((h) => h.key === 'minuteLog')], b);
   assert.equal(later.match, null);
   assert.match(later.lines[2], /no longer stored/);
@@ -146,14 +145,13 @@ test('nothing to compare is not a match', () => {
 });
 
 test('a later check in the bundle\'s newest minute replaced that row, which is no difference', () => {
-  // Seen 2026-11-23: 313 of 314 rows the same, the 314th being the minute the bundle was copied in.
+  // NOTE: 313 of 314 rows were the same, the 314th being the minute the bundle was copied in, seen 2026-11-23
   const b = bundleOf();
   const h = historyOf(b);
   b.minuteLog[2].s = 50;
   const c = compareBundle(h, b);
   assert.equal(c.match, true);
   assert.equal(c.lines[1], 'minute log: 2 of 2 rows the same (its newest minute was still being written, not compared)');
-  // Missing altogether is a difference: a minute's row is replaced, never removed.
   const lost = bundleOf();
   const without = historyOf(lost);
   without[3].value = JSON.stringify(lost.minuteLog.slice(0, 2));
@@ -165,7 +163,7 @@ test('rows the full log has dropped since are left out, and said so', () => {
   const h = historyOf(b);
   h.push({ seq: 5, key: 'minuteLog', value: JSON.stringify(rows(102, LOG_MAX)) });
   const c = compareBundle(h, b);
-  assert.equal(c.match, true); // The older stored log still holds them.
+  assert.equal(c.match, true);
   const only = compareBundle(h.filter((x) => x.seq !== 4), b);
   assert.equal(only.match, true);
   assert.equal(only.lines[1], 'minute log: 1 of 1 rows the same (2 older ones no longer stored)');

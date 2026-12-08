@@ -1,11 +1,5 @@
-// The GQL operations Twitch's own page sends, so a change on Twitch's side (data moved to a new
-// query, a query renamed) can be found from Copy debug info instead of by guessing. Pure, no chrome.*.
-//
-// Kept per operation: its hash, the names of its variables with their types (booleans verbatim,
-// since they switch fields on and off; never a string or number value, which can be a user ID),
-// where it was seen, and when. Bound: MAX_PAGE_OPS operations, the oldest seen dropped first.
-
-export const MAX_PAGE_OPS = 150; // Twitch's channel page sent about 60 distinct operations.
+/** Bound on kept operations, oldest seen dropped first; the channel page sent about 60 distinct ones. */
+export const MAX_PAGE_OPS = 150;
 const MAX_VARS = 20;
 const MAX_WHERE = 6;
 const NAME = /^[A-Za-z0-9_]{1,80}$/;
@@ -16,6 +10,7 @@ function shape(variables) {
   const out = {};
   for (const [k, v] of Object.entries(variables).slice(0, MAX_VARS)) {
     if (!NAME.test(k)) continue;
+    // WARNING: booleans verbatim, never a string or number value, which can be a user ID. seen 2026-11-19
     out[k] = typeof v === 'boolean' ? v : v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v;
   }
   return out;

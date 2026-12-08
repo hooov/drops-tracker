@@ -1,6 +1,4 @@
-// A badge Twitch credits that no open channel lists (2026-11-19: a channel's badges were on
-// Twitch's panel, but its drop list held only the sitewide GTAVI campaign). The tracker cannot
-// show such a badge, so it must at least say one is being counted.
+// NOTE: a channel's badges were on Twitch's panel while its drop list held only the sitewide GTAVI campaign, seen 2026-11-19
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -18,7 +16,6 @@ const T = Date.parse('2026-11-19T17:00:00Z');
 const BADGE_CAMPAIGN = 'c374d163-5e71-486e-bab9-b261404d2231';
 const json = (body) => ({ status: 200, ok: true, json: async () => body });
 
-/** The reward inventory with the badge group at these minutes. */
 const withBadge = (minutes) => {
   const a = structuredClone(inv);
   a.data.currentUser.inventory.viewerRewardDropCampaignsInProgress[0].rewardGroups[0].self.currentMinutesWatched = minutes;
@@ -49,7 +46,6 @@ async function poll(prev, t, i, opts) {
   return update(prev, { campaigns: snap.campaigns, rewards: snap.rewards, session: snap.session, sessions: snap.sessions, rewardGroups: snap.rewardGroups, streams: [{ tabId: 1, login: opts.login, channel: snap.channels[opts.login], tab: {}, player: { hasVideo: true, paused: false, ended: false, readyState: 4, currentTime: 100 + i * 60 } }] }, t);
 }
 
-// The reported case: the channel lists only the sitewide GTAVI campaign.
 const gtaOnly = (minutes, extra = {}) => ({ login: 'foxtrot', available: reward, rewardAnswer: withBadge(minutes), ...extra });
 
 test('a badge rising in the reward inventory that no open channel lists is said, in the Badges tab and Debug', async () => {
@@ -103,7 +99,6 @@ test('the reward inventory is asked for any live channel when asked to, and not 
   assert.equal(snap.rewardGroups.find((g) => g.campaignId === BADGE_CAMPAIGN).badge, true, 'brandName is kept');
 });
 
-/** Polls in order, as the background does: update, then events on the new state. */
 async function notesFor(minutes, opts) {
   let s;
   const fired = [];

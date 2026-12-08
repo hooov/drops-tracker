@@ -19,7 +19,6 @@ const stream = (channel, tabId, i, player = {}, tab = {}) => ({
   player: { hasVideo: true, paused: false, ended: false, readyState: 4, currentTime: 100 + i * 60, hidden: true, playerMuted: false, volumeZero: false, videoHeight: 720, ad: false, ...player },
 });
 
-/** Runs real polls through the real tracker, returning the log as the background script builds it. */
 function run(polls) {
   let s;
   let log = [];
@@ -150,7 +149,7 @@ test('a condition with too few minutes on one side is not offered as comparable'
 });
 
 test('paused minutes are not lost minutes, and cannot be blamed on any condition', () => {
-  // Delta, 2026-11-07: 52 paused minutes in the background, muted, made both read as a big loss.
+  // NOTE: 52 paused minutes in the background, muted, made both read as a big loss, seen 2026-11-07
   const log = [...minutes(20, { st: 'playing', h: 0, pm: 0 }), ...minutes(5, { st: 'playing', h: 1, pm: 1 }), ...minutes(30, { st: 'paused', h: 1, pm: 1, d: 0 })];
   const cmp = compareMinutes(log);
   assert.deepEqual(cmp.total, { watched: 25, counted: 25, pct: 100 });

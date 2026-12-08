@@ -118,18 +118,15 @@ test('the note tracks tries and says when it gave up', () => {
   assert.equal(autoReloadNote({ since: 0, tries: 1, lastAt: 6 * MIN }, state, 8 * MIN), 'Auto-reloaded 1 of 3, 2m ago.');
   assert.match(autoReloadNote({ since: 0, tries: RELOAD_MAX, lastAt: 26 * MIN }, state, 30 * MIN), /did not help/);
   assert.equal(autoReloadNote({ since: 99, tries: 1, lastAt: 6 * MIN }, hung('uncounted', 3 * 60 * MIN), 3 * 60 * MIN + 8 * MIN), '', 'about another hang, hours later');
-  // Same rule as the step: a pause poll restarting since mid-hang must not drop the note.
   assert.equal(autoReloadNote({ since: 99, tries: 1, lastAt: 6 * MIN }, state, 8 * MIN), 'Auto-reloaded 1 of 3, 2m ago.', 'same hang, new since');
   assert.equal(autoReloadNote(null, state, 8 * MIN), '');
 });
 
-test('a reload that leaves the player paused for a poll does not reset the 3-try cap', () => {
-  // Each reload can briefly pause the player, which restarts the verdict's since. Without minutes
-  // coming back in between, it is still the same hang.
+test('a reload that leaves the player paused for a poll (restarting the verdict since) does not reset the 3-try cap while no minutes return', () => {
   let memo = null;
   let reloads = 0;
-  for (let i = 0; i < 6; i++) { // just under an hour after the last reload
-    const since = i * 11 * MIN; // a fresh since every round, as a pause-then-play would give
+  for (let i = 0; i < 6; i++) {
+    const since = i * 11 * MIN;
     const step = autoReloadStep(memo, hung('uncounted', since), reload, since + 7 * MIN);
     if (step.tabId != null) reloads++;
     memo = step.memo;

@@ -1,12 +1,3 @@
-// README screenshots. Run: npm run screenshots
-// The real extension in a real browser, as in scripts/e2e.mjs: the panel, chip and pill are the
-// product's own rendering. What is staged: the twitch.tv channel pages (local HTML with a canvas
-// "stream", so nothing plays from Twitch and no slot is used on your IP) and the GQL answers.
-// Campaigns, rewards and art are real ones seen on Twitch on 2026-11-07, loaded from Twitch's CDN.
-// Channels are made-up names used only for these images (the tests use AlphaTV, Bravo and so on). Output: docs/screenshots/.
-// With --store (npm run store-images): Chrome Web Store images instead, in docs/store/. The store
-// takes only exactly 1280x800 screenshots, so the same scenes are shot full-frame at 1280x800, 1x,
-// plus the 440x280 promo tile.
 import { chromium } from 'playwright-core';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,9 +14,7 @@ const BROWSER = process.env.E2E_BROWSER || 'C:\\Program Files\\BraveSoftware\\Br
 const W = 1280;
 const H = STORE ? 800 : 900;
 const SCALE = STORE ? 1 : 2;
-// Store files get their upload order and size in the name: the README images share the plain
-// names, and dropping one of those in the dashboard fails with "The image size is incorrect".
-// Shots not listed here are not taken for the store (it allows five).
+// NOTE: the store takes only exactly 1280x800 and allows five shots; a README-named file fails with "The image size is incorrect", seen 2026-11-08
 const STORE_NAMES = {
   'hero.png': '1-earning-1280x800.png',
   'hung.png': '2-not-counting-1280x800.png',
@@ -45,8 +34,6 @@ const box = (id) => `${CDN}/ttv-boxart/${id}-144x192.jpg`;
 const DAY = 86400000;
 const iso = (t) => new Date(t).toISOString();
 
-// ---------------------------------------------------------------- data
-
 const SOT = {
   id: '1e876aca-9af6-451d-b744-21cdc44e73c9',
   name: 'Season 21 Drops 3',
@@ -63,7 +50,7 @@ const SOT = {
   ],
 };
 
-// All Drops: real campaigns running on 2026-11-07, with their real box art.
+// NOTE: real campaigns and box art as running on Twitch, seen 2026-11-07
 const DIRECTORY = [
   [SOT.id, SOT.name, SOT.game.displayName, SOT.game.id, SOT.owner, SOT.endAt, SOT.drops.map((d) => d.minutes), true],
   ['5f277031-448e-4eb2-8817-45f56779633c', 'OWCS Stage 3 Playoffs', 'Overwatch', '515025', 'Blizzard Entertainment', '2026-11-23T07:59:59.999Z', [60, 120, 180, 240, 360, 480, 600, 720, 840, 900], true],
@@ -102,8 +89,6 @@ const CHANNELS = {
   kettletalk: { id: '10000002', displayName: 'KettleTalk', game: 'Just Chatting', title: 'Coffee and questions', viewers: 1405, hue: 330 },
   nightshiftrp: { id: '10000003', displayName: 'NightShiftRP', game: 'Grand Theft Auto V', title: '30th birthday stream, badges all week', viewers: 2210, hue: 40 },
 };
-
-// ---------------------------------------------------------------- staged twitch.tv page
 
 const CHAT = [
   ['seaworthy_sam', '#ff7f50', 'that cannon shot was unreal'],
@@ -216,8 +201,6 @@ function channelPage(login) {
   </div>
 </aside>
 <script>
-  // A "stream" that really plays, so the extension reads a live player: a plain grey gradient,
-  // redrawn every frame so the captured stream keeps advancing. The controls are HTML on top.
   const c = document.createElement('canvas'); c.width = 960; c.height = 540;
   const g = c.getContext('2d');
   function frame() {
@@ -237,12 +220,6 @@ const CAMPAIGNS_PAGE = `<!doctype html><title>campaigns</title><script>
     .then((r) => r.json()).then((j) => { document.title = 'read:' + j.length; });
 </script>`;
 
-// ---------------------------------------------------------------- one browser per scene
-
-/**
- * Each scene runs in its own profile with the worker's clock started in the past, so that after
- * its minutes of polling the clocks line up again and every "ago" and "about 4:12 PM" reads true.
- */
 async function scene(name, { minutes, setup }) {
   const profile = mkdtempSync(join(tmpdir(), 'drops-shots-'));
   const ctx = await chromium.launchPersistentContext(profile, {
@@ -276,7 +253,6 @@ async function scene(name, { minutes, setup }) {
       Date.now = () => realNow() + self.__offset;
     }, minutes);
     const poll = () => helper.evaluate(() => chrome.runtime.sendMessage({ type: 'poll' }));
-    // One minute per poll, like the real alarm. add: minutes Twitch credits in that minute.
     const tick = async (add = 0) => {
       await sw.evaluate((a) => { self.__offset += 60000; self.__minutes += a; }, add);
       return poll();
@@ -290,7 +266,6 @@ async function scene(name, { minutes, setup }) {
   }
 }
 
-/** The fake GQL. Product code is untouched: only the worker's fetch is swapped, as in e2e. */
 async function installTwitch(sw, data) {
   await sw.evaluate((d) => {
     Object.assign(self, { __d: d });
@@ -311,7 +286,7 @@ async function installTwitch(sw, data) {
             const list = self.__gone?.includes(login) ? null : D.available[login] ?? null;
             return { data: { channel: { id: v.channelID, viewerDropCampaigns: list } } };
           }
-          // Answered, nothing more: a failed answer reads unknown ("Cannot check"), not "No Drops".
+          // NOTE: a failed answer reads unknown ("Cannot check"), not "No Drops", so answer with an empty list; seen 2026-11-22
           case 'ChannelDropsCampaigns':
             return { data: { channelDropCampaigns: [] } };
           default: {
@@ -325,7 +300,6 @@ async function installTwitch(sw, data) {
   }, data);
 }
 
-// Inventory as Twitch returns it, claimed drops included.
 const SOT_INVENTORY = [
   {
     id: SOT.id, name: SOT.name, status: 'ACTIVE', startAt: SOT.startAt, endAt: SOT.endAt,
@@ -335,14 +309,14 @@ const SOT_INVENTORY = [
       id: d.id, name: d.name, requiredMinutesWatched: d.minutes, requiredSubs: 0, preconditionDrops: null,
       startAt: SOT.startAt, endAt: SOT.endAt,
       benefitEdges: [{ benefit: { id: `${d.id}-b`, name: d.name, imageAssetURL: d.art }, entitlementLimit: 1 }],
-      // The first two are already claimed. Drops in a campaign tick together (measured).
+      // NOTE: drops in a campaign tick together (measured), seen 2026-11-07
       self: d.minutes <= 60
         ? { currentMinutesWatched: d.minutes, currentSubs: 0, hasPreconditionsMet: true, isClaimed: true, dropInstanceID: 'claimed' }
         : { ticking: true, currentSubs: 0, hasPreconditionsMet: true, isClaimed: false, dropInstanceID: null },
     })),
   },
   {
-    // Earned before the campaign ended, not claimed yet: still claimable for 7 days.
+    // NOTE: earned before the campaign ended, not claimed yet: still claimable for 7 days, seen 2026-11-07
     id: 'e4f226c6-c9c3-4d99-9c13-e0050e004f9a', name: 'Frozen Trail', status: 'EXPIRED',
     startAt: '2026-10-08T11:00:00Z', endAt: '2026-11-04T12:44:59.999Z',
     accountLinkURL: 'https://example.com/link', self: { isAccountConnected: true },
@@ -375,8 +349,6 @@ const SOT_DATA = {
   inventory: SOT_INVENTORY,
 };
 
-// ---------------------------------------------------------------- helpers on the channel page
-
 async function openChannel(ctx, login) {
   const page = await ctx.newPage();
   await page.goto(`https://www.twitch.tv/${login}`);
@@ -394,29 +366,22 @@ async function openPanel(page, tab = 'mine') {
   }
   await page.waitForFunction(() => document.getElementById('drops-tracker-panel')?.style.visibility === '');
   if (tab !== 'mine') await page.click(`#drops-tracker-panel #tab-${tab}`);
-  // Art comes from Twitch's CDN: wait for it, so no card is caught half-drawn.
   await page.waitForFunction(() => [...document.getElementById('drops-tracker-panel').shadowRoot.querySelectorAll('img')].every((i) => i.complete));
-  await page.mouse.move(5, 300); // No hover highlight left on the chip.
+  await page.mouse.move(5, 300);
   await page.waitForTimeout(700);
 }
-// A click outside, not Escape: Escape hands focus back to the chip, which then shows a focus ring.
+// NOTE: click outside, not Escape: Escape hands focus back to the chip, which then shows a focus ring; seen 2026-11-07
 const closePanel = async (page) => {
   await page.mouse.click(400, 300);
   await page.waitForFunction(() => !document.getElementById('drops-tracker-panel'));
 };
 
-/** The right part of the page: the edge of the stream, the chat and the panel over it. */
 async function shotChat(page, file, { left = W - CHAT_W } = {}) {
-  if (STORE) return target(file) && page.screenshot({ path: join(out, target(file)) }); // The whole frame.
-  // From a few lines of chat above the panel down to the chip, so short tabs carry no empty chat.
+  if (STORE) return target(file) && page.screenshot({ path: join(out, target(file)) });
   const panelTop = await page.evaluate(() => document.getElementById('drops-tracker-panel').getBoundingClientRect().top);
   const top = Math.max(50, Math.floor(panelTop) - 96);
   await page.screenshot({ path: join(out, file), clip: { x: left, y: top, width: W - left, height: H - top } });
 }
-/**
- * A chip state on its own: the sample inventory has an earned drop from an ended campaign, which
- * the purple claim count shows on every state. Claim reminders go off for the shot and back on.
- */
 async function plainChip(helper, page) {
   const reminders = (on) => helper.evaluate(async (v) => {
     const { settings } = await chrome.storage.local.get('settings');
@@ -435,11 +400,8 @@ async function chipClip(page) {
   });
 }
 
-// ---------------------------------------------------------------- scenes
-
 const chipShots = [];
 
-// 1. Earning: the main view, the All Drops and Settings tabs, and the chip itself.
 await scene('earning: hero, My Drops, All Drops, Settings, chip', {
   minutes: 31,
   setup: async ({ ctx, sw, helper, poll, tick }) => {
@@ -466,8 +428,6 @@ await scene('earning: hero, My Drops, All Drops, Settings, chip', {
     await alpha.waitForTimeout(500);
     await shotChat(alpha, 'all-drops.png');
 
-    // The Lost minutes log, seeded with a realistic evening: one stream credits almost every
-    // minute, a second stream playing loses some.
     await helper.evaluate(() => {
       const now = Math.floor(Date.now() / 60000);
       const minuteLog = [];
@@ -478,7 +438,6 @@ await scene('earning: hero, My Drops, All Drops, Settings, chip', {
         minuteLog.push({ m: now - 186 + i, d: missed ? 0 : 1, e: 1, p: two ? 2 : 1, c: 'tiderunner', cr: 1, st: 'playing', h: hidden ? 1 : 0, a: hidden ? 0 : 1, pm: i % 5 === 0 ? 1 : 0, v0: 0, tm: 0, q: 1080, s: 100, ad: i % 31 === 0 ? 1 : 0 });
       }
       for (let i = 0; i < 4; i++) minuteLog.push({ m: now + i - 190, st: 'paused', d: 0, e: 1, p: 1, c: 'tiderunner', cr: 1, h: 1, a: 0, pm: 0, v0: 0, tm: 0, q: 1080, s: 0, ad: 0 });
-      // The debug tools only show with Developer mode on.
       return chrome.storage.local.set({ minuteLog, settings: { autoRefresh: true, autoRefreshMinutes: 5, autoReload: true, devMode: true, claimReminders: true } });
     });
     await openPanel(alpha, 'settings');
@@ -487,7 +446,6 @@ await scene('earning: hero, My Drops, All Drops, Settings, chip', {
     await shotChat(alpha, 'debug.png');
     await closePanel(alpha);
 
-    // Narrow chat: the label gives way and the percentage moves into the ring.
     await alpha.evaluate(() => { document.getElementById('wrap').style.width = '220px'; });
     await alpha.waitForTimeout(2500);
     const seen = await alpha.evaluate(() => {
@@ -500,7 +458,6 @@ await scene('earning: hero, My Drops, All Drops, Settings, chip', {
     await alpha.waitForTimeout(300);
     chipShots.push(['Narrow chat', await plainChip(helper, alpha)]);
 
-    // A drop waiting to be claimed: a purple count, on the ring's corner here, inside it when wide.
     await helper.evaluate(async () => {
       const { state } = await chrome.storage.local.get('state');
       await chrome.storage.local.set({ state: { ...state, unclaimed: [{ id: 'claim', name: '+1 Renown Nov 26', campaign: 'Season 21 Drops 3', campaignActive: true }] } });
@@ -516,14 +473,12 @@ await scene('earning: hero, My Drops, All Drops, Settings, chip', {
   },
 });
 
-// 2. Hung: the stream plays fine but Twitch stops adding minutes. Warning pill, red chip.
 await scene('hung: pill, chip and panel', {
   minutes: 30,
   setup: async ({ ctx, sw, helper, poll, tick }) => {
     await installTwitch(sw, SOT_DATA);
     await sw.evaluate(() => { self.__minutes = 72; });
-    // One stream only: with a second one playing the verdict names it instead (measured
-    // 2026-11-09), and this image shows the general case with its Reload button.
+    // NOTE: one stream only: with a second one playing the verdict names it instead (measured 2026-11-09)
     const alpha = await openChannel(ctx, 'tiderunner');
     await poll();
     for (let i = 0; i < 24; i++) await tick(1);
@@ -537,7 +492,6 @@ await scene('hung: pill, chip and panel', {
     await openPanel(alpha);
     await alpha.screenshot({ path: join(out, target('hung.png')) });
 
-    // Then the channel switches to a game with no drops: earning stops without any error.
     await tick(1);
     await sw.evaluate(() => { self.__gone = ['tiderunner']; });
     for (let i = 0; i < 3; i++) await tick();
@@ -549,7 +503,6 @@ await scene('hung: pill, chip and panel', {
   },
 });
 
-// 3. Badges: a channel's own sub and watch badges.
 await scene('badges tab', {
   minutes: 12,
   setup: async ({ ctx, sw, poll, tick }) => {
@@ -574,7 +527,6 @@ await scene('badges tab', {
   },
 });
 
-// 4. The chip's states side by side, as captured above. The store has no use for it.
 if (!STORE) {
   const profile = mkdtempSync(join(tmpdir(), 'drops-shots-'));
   const ctx = await chromium.launchPersistentContext(profile, { executablePath: BROWSER, headless: true, viewport: { width: 900, height: 200 }, deviceScaleFactor: 2 });
@@ -594,7 +546,6 @@ if (!STORE) {
   log('chip states');
 }
 
-// 5. Store only: the 440x280 small promo tile, which places the listing higher in store results.
 if (STORE) {
   const profile = mkdtempSync(join(tmpdir(), 'drops-shots-'));
   const ctx = await chromium.launchPersistentContext(profile, { executablePath: BROWSER, headless: true, viewport: { width: 440, height: 280 }, deviceScaleFactor: 1 });

@@ -1,7 +1,3 @@
-// Builds the ZIP to upload to the Chrome Web Store. Run: npm run package
-// The store wants manifest.json at the root of the ZIP, so this zips the contents of extension/,
-// not the folder. Output: dist/drops-tracker-<version>.zip. No dependencies: a minimal ZIP writer
-// (deflate, no encryption, no ZIP64), which is all the store needs for a package this small.
 import { deflateRawSync } from 'node:zlib';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, sep } from 'node:path';
@@ -25,13 +21,12 @@ const crc32 = (buf) => {
 
 function files(dir) {
   return readdirSync(dir).sort().flatMap((name) => {
-    if (name.startsWith('.')) return []; // .DS_Store and the like.
+    if (name.startsWith('.')) return [];
     const full = join(dir, name);
     return statSync(full).isDirectory() ? files(full) : [full];
   });
 }
 
-// A fixed date (1980-01-01, the earliest ZIP can hold) so the same source gives the same bytes.
 const DOS_TIME = 0;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
@@ -46,9 +41,9 @@ for (const full of files(ext)) {
 
   const local = Buffer.alloc(30);
   local.writeUInt32LE(0x04034b50, 0);
-  local.writeUInt16LE(20, 4); // version needed
-  local.writeUInt16LE(0x0800, 6); // UTF-8 names
-  local.writeUInt16LE(8, 8); // deflate
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0x0800, 6);
+  local.writeUInt16LE(8, 8);
   local.writeUInt16LE(DOS_TIME, 10);
   local.writeUInt16LE(DOS_DATE, 12);
   local.writeUInt32LE(crc, 14);
@@ -59,7 +54,7 @@ for (const full of files(ext)) {
 
   const central = Buffer.alloc(46);
   central.writeUInt32LE(0x02014b50, 0);
-  central.writeUInt16LE(20, 4); // version made by
+  central.writeUInt16LE(20, 4);
   central.writeUInt16LE(20, 6);
   central.writeUInt16LE(0x0800, 8);
   central.writeUInt16LE(8, 10);

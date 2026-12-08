@@ -1,5 +1,4 @@
-// A channel's own badge campaign that only ChannelDropsCampaigns lists (2026-11-19, captured):
-// DropsHighlightService_AvailableDrops gave only the sitewide GTAVI campaign for that channel.
+// NOTE: DropsHighlightService_AvailableDrops gave only the sitewide GTAVI campaign; the channel's own badge campaign only came from ChannelDropsCampaigns, seen 2026-11-19
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,7 +19,6 @@ const WATCH_GROUP = 'afe7886c-e437-11f1-8716-0a58a9feac02';
 const SUB_GROUP = 'afe78731-e437-11f1-8716-0a58a9feac02';
 const json = (body) => ({ status: 200, ok: true, json: async () => body });
 
-/** The reward inventory as it read that evening: the badge's 180-minute group at these minutes. */
 function inventoryAt(minutes) {
   const a = structuredClone(inv);
   const [badge] = a.data.currentUser.inventory.viewerRewardDropCampaignsInProgress;
@@ -78,8 +76,6 @@ test('the badge only ChannelDropsCampaigns lists reaches the Badges tab, with it
   assert.deepEqual(s.unplacedBadges, [], 'placed now, so the "no open channel lists" note is gone');
 
   const row = s.active.find((d) => d.id === WATCH_GROUP);
-  // A channel's own badge read fresh from the reward inventory is judged like any drop, so the
-  // channel can earn rather than being a quiet reward channel (2026-11-19).
   assert.deepEqual([row.minutes, row.required, row.unjudged ?? false], [22, 180, false]);
   assert.equal(s.streams[0].channelState, 'eligible');
   assert.equal(s.verdict.code, 'earning');
@@ -94,10 +90,7 @@ test('ChannelDropsCampaigns failing costs only its badges: the channel is still 
   assert.equal(badgeSections(state.streams, 'foxtrot', T)[0].note, "Cannot read this channel's badge drops right now.");
 });
 
-// 2026-11-19, Tyler's bundle at 19:03 UTC: today's GTAVI DVD drop earned (60 of 60, second grant),
-// the session still naming it with GTAVI's running total (322 of 60), and the channel's own badge
-// rising in the reward inventory (72 of 180). The panel turned amber: "already earned, these
-// minutes do nothing". They were earning the badge.
+// NOTE: bundle at 19:03 UTC: GTAVI DVD drop earned (60 of 60), session naming it at 322 of 60, the channel's badge rising at 72 of 180; the panel wrongly said minutes do nothing, seen 2026-11-19
 function dayTwoEvening({ badge, total, rewardFails = false }) {
   const a = inventoryAt(badge);
   const dvd = a.data.currentUser.inventory.viewerRewardDropCampaignsInProgress[1].rewardGroups[0];
@@ -132,13 +125,11 @@ test('today\'s reward drop earned while the channel\'s badge rises: earning, nev
 
 test('the same evening: the chip ring and the toolbar badge show the badge\'s percentage, also on a quiet minute', async () => {
   let s;
-  // 69, 70, 71, then a minute where nothing rose, then 72.
   for (const [i, m] of [69, 70, 71, 71, 72].entries()) {
     s = await eveningPoll(s, i, { badge: m, total: 319 + i });
     const at = Date.parse('2026-11-19T19:00:00Z') + i * MIN;
     const pct = Math.floor((m / 180) * 100);
     assert.equal(chipView(s, at, 'foxtrot').pct, pct, `chip at ${m}`);
-    // The first poll is a baseline, so the toolbar has no "earning" to show yet.
     if (i > 0) {
       assert.equal(s.verdict.code, 'earning', `minute ${i}`);
       assert.equal(badge(s).text, `${pct}%`, `toolbar at ${m}`);
@@ -147,8 +138,6 @@ test('the same evening: the chip ring and the toolbar badge show the badge\'s pe
   assert.equal(s.creditedCampaign, BADGE);
 });
 
-// Corrected by the all-views check (2026-11-19): this asserted "not wasted", but today's reward drop
-// done and only its running total rising means the minutes count for nothing until the next window.
 test('today\'s reward drop earned and only its running total rising: wasted, naming the reward', async () => {
   let s;
   for (let i = 0; i < 4; i++) s = await eveningPoll(s, i, { badge: 72, total: 319 + i });
@@ -170,8 +159,7 @@ test('a badge both queries list is shown once', async () => {
   assert.equal(snap.channels.foxtrot.campaigns.filter((c) => c.id === BADGE).length, 1);
 });
 
-// The same evening with a second tab open on a channel with no drops (Tyler's setup: a 24/7
-// channel beside the badge channel). Its chip showed a bare full ring.
+// NOTE: same evening with a second tab on a 24/7 channel with no drops, whose chip showed a bare full ring, seen 2026-11-19
 async function twoTabPoll(prev, i, minutes, { total = 319 + i, rewardFails = false } = {}) {
   const t = Date.parse('2026-11-19T19:00:00Z') + i * MIN;
   const one = dayTwoEvening({ badge: minutes, total, rewardFails });
@@ -207,8 +195,6 @@ test('a second tab with no drops shows the badge channel\'s percentage, and name
   for (const [i, m] of [69, 70, 71, 71, 72].entries()) {
     s = await twoTabPoll(s, i, m);
     const at = Date.parse('2026-11-19T19:00:00Z') + i * MIN;
-    // The first poll is a baseline: nothing has risen, so no channel is known to be credited yet.
-    // From then on, quiet minutes (71 twice) included.
     if (i > 0) assert.equal(chipView(s, at, 'echo_247').pct, Math.floor((m / 180) * 100), `second tab at ${m}`);
   }
   assert.equal(s.streams.find((t) => t.login === 'echo_247').channelState, 'no_drops');
@@ -216,8 +202,7 @@ test('a second tab with no drops shows the badge channel\'s percentage, and name
   assert.deepEqual([drops[0].id, from], [WATCH_GROUP, 'Foxtrot']);
 });
 
-// 2026-11-19, 19:50 to 20:00 UTC (Tyler's bundle): the badge stopped at 106 of 180 and the session
-// at 356 with a second stream playing, and the panel said only "today's reward drop is earned".
+// NOTE: 19:50 to 20:00 UTC bundle: badge stopped at 106 of 180, session at 356, second stream playing; panel said only "earned", seen 2026-11-19
 test('the badge stopping on a reward channel is a stall, naming the second stream', async () => {
   let s;
   const minutes = [103, 104, 105, 106, 106, 106, 106, 106, 106, 106];
@@ -230,16 +215,13 @@ test('the badge stopping on a reward channel is a stall, naming the second strea
 test('a failed reward inventory call never reads as the badge stalling', async () => {
   let s;
   for (const [i, m] of [103, 104, 105, 106].entries()) s = await twoTabPoll(s, i, m, { total: 353 + i });
-  // Twitch keeps crediting, but the reward inventory times out for 8 polls: the held reading is flat.
+  // NOTE: Twitch keeps crediting while the reward inventory times out for 8 polls, so the held reading is flat, seen 2026-11-22
   for (let i = 4; i < 12; i++) s = await twoTabPoll(s, i, 106 + i, { total: 353 + i, rewardFails: true });
   assert.notEqual(s.verdict.code, 'stalled', JSON.stringify(s.verdict));
-  // And with nothing rising anywhere and only held readings: still never a stall from the badge.
   let q;
   for (const [i, m] of [103, 104, 105, 106].entries()) q = await twoTabPoll(q, i, m, { total: 353 + i });
   for (let i = 4; i < 12; i++) q = await twoTabPoll(q, i, 106, { total: 356, rewardFails: true });
-  // Not "not eligible": leaving the channel unjudged on held polls reset its hang clock, so a real
-  // stall between failed calls never warned (audit, 2026-11-22). Held readings keep the state and
-  // clock but cannot raise a stall by themselves.
+  // WARNING: held polls must not leave the channel unjudged; that reset its hang clock and a real stall never warned, seen 2026-11-22
   assert.notEqual(q.verdict.code, 'stalled', JSON.stringify(q.verdict));
   assert.equal(warning(q, Date.parse('2026-11-19T19:00:00Z') + 11 * MIN), null);
 });

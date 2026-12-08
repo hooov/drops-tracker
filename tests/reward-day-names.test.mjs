@@ -1,11 +1,4 @@
-// A repeating reward drop's card showing the day's reward, as Twitch's panel does (2026-11-22: a
-// GTAVI channel at 48 of 60 with 4 of 6 days granted; Twitch's panel showed "Diamond Chain" with
-// its badge art, this showed "GTA DVD Chest" with REWARD/default.png). Read from Twitch's client
-// the same day: day n shows the daily chest's pool.rewards[n] on the GTA6 card, rewardGroup.rewards[n]
-// (else rewards[0]) on the generic one, from the DropChannelCampaignsProgress answer its channel
-// page receives (page-hook.js). That answer is constructed here from the query's fields: the raw
-// answer was not captured, but the six names and their order are what parseDayRewards stored from
-// it in Tyler's Brave (0.1.16 debug bundle, 2026-11-22). Art URLs are placeholders.
+// NOTE: the DropChannelCampaignsProgress answer is constructed from the query's fields, not captured; the six names and their order are what parseDayRewards stored in the v0.1.16 debug bundle, art URLs are placeholders, seen 2026-11-22
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -24,10 +17,7 @@ const json = (body) => ({ status: 200, ok: true, json: async () => body });
 const DAY_NAMES = ['Purple Chain', 'Bronze Chain', 'Silver Chain', 'Gold Chain', 'Diamond Chain', 'Miami Chain'];
 const art = (i) => `https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/day${i + 1}.png`;
 
-// shape 'pool' (GTAVI's): the group's one reward is the chest (POOL, as ChannelDropsCampaigns lists
-// it), holding one badge per day in pool.rewards. Twitch's GTA6 card names day n from that pool
-// (module 635265; the chest is the reward its remote config calls orderedDailyChest). shape
-// 'rewards': one reward per day on the group itself, Twitch's generic card (module 756662).
+// NOTE: shape 'pool' is GTAVI's chest reward holding one badge per day in pool.rewards (Twitch client module 635265); shape 'rewards' is one reward per day on the group itself (module 756662), seen 2026-11-22
 function progressAnswer(names = DAY_NAMES, shape = 'pool') {
   const perDay = names.map((name, i) => ({ id: `reward-${i}`, name, thumbnailURL: art(i), distributionType: 'BADGE' }));
   const chest = { id: 'chest', name: 'GTA DVD Chest', thumbnailURL: 'https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/default.png', distributionType: 'POOL', pool: { id: 'pool', selectionMode: 'unknown', rewards: perDay } };
@@ -60,7 +50,6 @@ test('parse: each repeating watch group\'s reward per day, names and art only', 
     assert.deepEqual(out, [{ campaignId: GTA, groupId: DVD, endAt: Date.parse('2026-12-31T23:59:59Z'), days }], shape);
     assert.equal(JSON.stringify(out).includes('grantCount'), false, 'the viewer\'s progress is not kept');
   }
-  // A pool beside other rewards: the group's own rewards, as Twitch's generic card reads them.
   const beside = progressAnswer();
   beside.data.channelDropCampaignsProgress[0].rewardGroups[0].rewards.push({ id: 'x', name: 'Other', thumbnailURL: art(7) });
   assert.deepEqual(parseDayRewards(beside)[0].days.map((d) => d.name), ['GTA DVD Chest', 'Other']);
@@ -73,12 +62,9 @@ test('parse: each repeating watch group\'s reward per day, names and art only', 
   }
 });
 
-// Tyler's 0.1.16 bundle (2026-11-22): one channel's Pokémon campaigns put 10 single-reward
-// repeating groups into dayRewards (cap MAX_DAY_GROUPS). One reward for every day names no day,
-// and those entries can evict GTAVI's.
+// NOTE: one channel's Pokémon campaigns put 10 single-reward repeating groups into dayRewards, which can evict GTAVI's entries (cap MAX_DAY_GROUPS), seen 2026-11-22
 test('parse: a repeating group with one reward for every day is not kept', () => {
   assert.deepEqual(parseDayRewards(progressAnswer(['Haunter'], 'rewards')), [], 'one reward repeated');
-  // Its order is unknown, so it reads as the chest alone, which is one reward.
   assert.deepEqual(parseDayRewards(progressAnswer(DAY_NAMES.slice(0, 3))), [], 'a pool that is not one reward per day');
   const mixed = progressAnswer();
   mixed.data.channelDropCampaignsProgress[0].rewardGroups.push({ id: 'poke', progressCriteria: { requirementType: 'WATCH', requirements: { minutesWatched: 30 }, repeatableConfig: { repeatableTimes: 3 } }, rewards: [{ id: 'p', name: 'Haunter', thumbnailURL: art(7) }] });
@@ -101,9 +87,7 @@ test('merge: newest answer per group wins, ended campaigns dropped, bounded', ()
   assert.deepEqual(mergeDayRewards(null, null, now), []);
 });
 
-// Twitch's rule (its client, 2026-11-22): day n+1 is in progress, or earned when CLAIMABLE, where n
-// is the grant count; today's minutes done and not claimable shows the last claimed day; an ended
-// window counts as 0 minutes.
+// NOTE: Twitch's client shows day n+1 as in progress (earned when CLAIMABLE) for grant count n; minutes done and not claimable shows the last claimed day; an ended window counts as 0 minutes, seen 2026-11-22
 test('dayIndex: the day Twitch\'s panel shows', () => {
   const now = Date.parse('2026-11-22T20:00:00Z');
   const g = (over) => ({ repeatTimes: 6, grants: 4, minutes: 48, status: 'IN_PROGRESS', windowEnd: now + 3600000, ...over });

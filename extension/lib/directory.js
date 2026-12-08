@@ -1,10 +1,10 @@
-// The All Drops tab: every campaign running on Twitch, shaped for display. Pure, no chrome.*.
-// Saved list bound: parseDirectory keeps at most DIRECTORY_MAX campaigns and each load replaces it.
-
 export const CAMPAIGNS_PAGE = 'https://www.twitch.tv/drops/campaigns';
-export const FRESH_MS = 30 * 60000; // Campaigns change daily at most, and each load opens a tab.
-export const RETRY_MS = 5 * 60000; // After a failure, opening the tab must not open a page every time.
-export const LOAD_TIMEOUT_MS = 25000; // Measured 1.4s on a normal load.
+/** Campaigns change daily at most, and each load opens a tab. */
+export const FRESH_MS = 30 * 60000;
+/** After a failure, opening the tab must not open a page every time. */
+export const RETRY_MS = 5 * 60000;
+/** Measured 1.4s on a normal load. */
+export const LOAD_TIMEOUT_MS = 25000;
 
 export function span(minutes) {
   if (minutes < 60) return `${minutes}m`;
@@ -24,7 +24,6 @@ export function countdown(at, now) {
   if (!(s > 0)) return 'Open now';
   if (s >= 86400) return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
   if (s >= 3600) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
-  // With units, as the lines above: "1:29" beside "4h 11m" read as an hour and a half.
   return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
 }
 
@@ -57,7 +56,8 @@ export function categoryUrl(name) {
   try {
     return `https://www.twitch.tv/directory/game/${encodeURIComponent(String(name).replaceAll('%', '%25'))}`;
   } catch {
-    return null; // Half a surrogate pair, which a name clipped in storage can end with.
+    // NOTE: encodeURIComponent throws on half a surrogate pair, which a name clipped in storage can end with. seen 2026-11-24
+    return null;
   }
 }
 
@@ -104,7 +104,6 @@ export function directoryRows(dir, mine, query, now) {
         sub: subText(c),
         line: [amountText(c), endsText(c.endAt, now)].filter(Boolean).join(', '),
         pct: pct ?? null,
-        // The furthest drop still being earned, not the campaign: earned drops are not in the list.
         tag: pct != null ? `Next drop ${pct}%` : (c.linked ? 'Linked' : ''),
         browseUrl: c.kind === 'reward' ? null : categoryUrl(c.game),
       };

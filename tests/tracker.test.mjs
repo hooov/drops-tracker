@@ -28,7 +28,6 @@ const stream = (tabId, channel, t, over = {}) => ({
 });
 const obs = (minutes, streams, session = null) => ({ campaigns: campaigns(minutes), rewardIds: [], session, streams });
 
-/** Run minutes-per-poll sequence, one poll a minute, with players advancing. */
 function run(mins, streamsAt, session) {
   let s;
   mins.forEach((m, i) => { s = update(s, obs(m, streamsAt(i), session), T0 + i * MIN); });
@@ -142,9 +141,7 @@ test('more than two playing streams with no gain names the limit', () => {
   assert.match(s.verdict.message, /3 streams/);
 });
 
-// Measured 2026-11-09: a second playing stream on another channel stopped credit for 10.5 min and
-// closing it brought minutes back. Before this, two playing streams read "uncounted", whose advice
-// (and Auto-reload) is to reload the earning tab, which does not remove the cause.
+// NOTE: a second playing stream on another channel stopped credit for 10.5 min and closing it brought minutes back, seen 2026-11-09
 test('a second playing stream with no gain is named as the cause, not reload advice', () => {
   const mins = [195, 196, 196, 196, 196, 196];
   const s = run(mins, (i) => [stream(1, alpha, 100 + i * 60), stream(2, bravo, 200 + i * 60)]);
@@ -165,7 +162,6 @@ test('the same channel open in two playing tabs says so', () => {
 });
 
 test('a second playing tab that is not a channel is described, never "null"', () => {
-  // The front page's autoplay: a playing video with no channel behind it.
   const mins = [195, 196, 196, 196, 196, 196];
   const front = { tabId: 2, login: null, channel: null, tab: {}, player: { hasVideo: true, paused: false, ended: false, readyState: 4 } };
   const s = run(mins, (i) => [stream(1, alpha, 100 + i * 60), { ...front, player: { ...front.player, currentTime: 200 + i * 60 } }]);
@@ -234,7 +230,6 @@ test('reward list surviving the polls where that field failed', () => {
 
 test('a value flapping up and down is not progress', () => {
   let s = run([195, 195], (i) => [stream(1, alpha, 100 + i * 60)]);
-  // Old enough that only new gains could say "earning".
   for (let i = 2; i < 8; i++) s = update(s, obs(i % 2 ? 194 : 195, [stream(1, alpha, 100 + i * 60)]), T0 + i * MIN);
   assert.notEqual(s.verdict.code, 'earning');
   assert.equal(s.verdict.code, 'stalled');
@@ -327,7 +322,6 @@ test('old or damaged saved state cannot crash a poll', () => {
     assert.ok(s.verdict.code, JSON.stringify(old));
   }
   const migrated = update({ drops: { [POUCH]: 195 } }, obs(196, []), T0);
-  // The name rides along so a warning can still name a drop whose campaign is no longer listed.
   assert.deepEqual(migrated.drops[POUCH], { peak: 196, low: 0, at: T0, name: 'Pouch of Violet Dust' });
 });
 
@@ -358,46 +352,39 @@ test('a claim waiting is not blamed when the next drop already has minutes (they
 });
 
 test('rate counts minutes added, not polls with a gain, and calls half speed slow', () => {
-  // +1 every other minute, as seen on a real session on 2026-11-06.
+  // NOTE: +1 every other minute, seen on a real session 2026-11-06
   const half = Array.from({ length: 21 }, (_, i) => 195 + Math.floor(i / 2));
   const s = run(half, (i) => [stream(1, alpha, 100 + i * 60)]);
   assert.equal(s.verdict.code, 'earning');
   assert.equal(s.verdict.slow, true);
   assert.deepEqual(s.rate, { watched: 20, counted: 10 }, 'the first check is a baseline, not a watched minute');
-  // Two minutes landing in one poll is full speed that arrived late, not half speed.
   const batched = Array.from({ length: 21 }, (_, i) => 195 + i - (i % 2));
   const b = run(batched, (i) => [stream(1, alpha, 100 + i * 60)]);
   assert.equal(b.verdict.slow, false);
   assert.ok(b.rate.counted >= 19);
 });
 
-// The first check is only a baseline, so it cannot show a gain: drawn red with "0 of the last 1
-// watched minutes counted" a second after opening, it read as a lost minute (2026-11-23).
+// NOTE: the first check was drawn red with "0 of the last 1 watched minutes counted" a second after opening, reading as a lost minute, seen 2026-11-23
 test('a tab able to earn for under a minute is not a missed minute', () => {
   const one = (t) => [stream(1, alpha, 100 + t)];
   let s = update(undefined, obs(195, one(0)), T0);
   assert.deepEqual([timelineCells(s.timeline).at(-1), s.rate.watched], ['', 0], 'the first check');
-  // A page asking for a check ten seconds later, in the same clock minute.
   s = update(s, obs(195, one(10)), T0 + 10000);
   assert.deepEqual([timelineCells(s.timeline).at(-1), s.rate.watched], ['', 0], 'ten seconds in');
   s = update(s, obs(195, one(60)), T0 + MIN);
   assert.deepEqual([timelineCells(s.timeline).slice(-2), s.rate], [['', 'miss'], { watched: 1, counted: 0 }], 'a whole minute with nothing is a miss');
-  // Credit inside the first minute still counts.
   let q = update(undefined, obs(195, one(0)), T0);
   q = update(q, obs(196, one(30)), T0 + 30000);
   assert.deepEqual([timelineCells(q.timeline).at(-1), q.rate], ['gain', { watched: 1, counted: 1 }]);
-  // The same for a channel opened later, with the extension already running.
   let late = update(undefined, obs(195, [stream(2, bravo, 100)]), T0);
   late = update(late, obs(195, [stream(2, bravo, 160), stream(1, alpha, 100)]), T0 + MIN);
   assert.deepEqual([timelineCells(late.timeline).at(-1), late.rate.watched], ['', 0], 'a channel just opened');
-  // And after a gap with no data, which restarts the clock.
   let gap = run([195, 196, 197], (i) => one(i * 60));
   gap = update(gap, obs(197, one(900)), T0 + 20 * MIN);
   assert.equal(timelineCells(gap.timeline).at(-1), '', 'the first check after a gap');
 });
 
 test('a hang is still drawn minute by minute, through failed lookups and a second tab opening', () => {
-  // Every other lookup failing: the minutes that answered are still misses, not fresh starts.
   const flaky = run([195, 196, 196, 196, 196, 196], (i) => [stream(1, i % 2 && i > 1 ? { ...alpha, unknown: true } : alpha, 100 + i * 60)]);
   assert.deepEqual(timelineCells(flaky.timeline).slice(-6), ['', 'gain', 'miss', '', 'miss', '']);
   const s = run([195, 196, 196, 196, 196, 196], (i) => [stream(1, alpha, 100 + i * 60), ...(i >= 3 ? [stream(2, { ...alpha, id: '10000009', login: 'echo_247', displayName: 'echo_247' }, 100 + i * 60)] : [])]);
@@ -562,7 +549,6 @@ test('every toolbar badge fits: about 3 characters show, and HUNG was cut to HUN
       assert.ok(b.text.length <= 3, `${JSON.stringify(v)} gave "${b.text}"`);
     }
   }
-  // The two "!" badges differ by colour and say which in the tooltip.
   const hung = badge({ verdict: { code: 'stalled' }, active: [], unclaimed: [] });
   const lost = badge({ verdict: { code: 'idle', lost: true }, active: [], unclaimed: [] });
   assert.notEqual(hung.color, lost.color);
@@ -587,7 +573,6 @@ test('previous state is not mutated (it is what the next poll diffs against)', (
   assert.equal(JSON.stringify(s1), snapshot);
 });
 
-// The minute strip. Twitch credits on its own clock: a check finds nothing, the next finds two.
 const tl = (...cells) => cells.map(([g, w, d], i) => ({ m: 100 + i, g, w, d }));
 
 test('strip: a minute credited late is drawn as counted, not lost', () => {
@@ -607,8 +592,7 @@ test('strip: entries saved before minute counts existed are drawn as before', ()
   assert.deepEqual(timelineCells(tl([0, 1], [1, 1]), 2), ['miss', 'gain']);
 });
 
-test('strip agrees with the count under it when credit lags', () => {
-  // 27 watched minutes, six of them found empty and made up by a double the minute after.
+test('strip agrees with the count under it when credit lags (27 watched minutes, six found empty and made up by a double the minute after)', () => {
   const rows = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (let i = 0; i < 27; i++) rows.push(i % 4 === 1 && i < 24 ? [0, 1, 0] : i % 4 === 2 && i < 24 ? [1, 1, 2] : [1, 1, 1]);
   const timeline = tl(...rows);

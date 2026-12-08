@@ -1,7 +1,6 @@
 import { createPanel } from './lib/panel.js';
 import { channelFromPath } from './lib/chip.js';
 
-// The channel in the tab behind this popup, for the Badges tab. None when that tab is not Twitch.
 let activeLogin = null;
 
 const panel = createPanel(document.body, {

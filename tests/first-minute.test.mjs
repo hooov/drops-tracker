@@ -1,14 +1,4 @@
-// Opening a channel, as the person watching sees it (audit, 2026-11-22). Tyler: "when we first go
-// to a channel it shows nothing and then after about a minute it starts showing all the badges".
-// Four causes, each replayed here through the real tracker and views:
-//   1. A tab Twitch had not started for 4 minutes put its "may need your game account linked" on
-//      every channel opened after it, by name.
-//   2. A new channel waited for the next once-a-minute poll, and its Badges tab said the page had to
-//      be open while it was.
-//   3. "Earning slowly" on a fresh channel came from the last channel's hang (11 of 30, about 18
-//      minutes to clear on a channel counting every minute).
-//   4. A campaign not started yet listed none of its drops.
-// Placeholder channels; the Inventory comes from tests/fixtures/gql-2026-11-06.json.
+// NOTE: opening a channel showed nothing for about a minute; four causes replayed here: an unstarted tab's message on later channels, a new channel waiting for the next poll, "Earning slowly" inherited from the last channel, an unstarted campaign listing no drops, seen 2026-11-22
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,7 +30,6 @@ const stream = (tabId, ch, t, hidden, withPlayer = true) => ({
   player: withPlayer ? { hasVideo: true, paused: false, ended: false, readyState: 4, currentTime: t, muted: false, hidden } : null,
 });
 
-/** Inventory with AlphaTV's pouch at `a` minutes and, when `b` is given, Bravo's drop at `b`. */
 function inventory(a = 195, b = null) {
   const c = structuredClone(fx.campaigns);
   c[1].timeBasedDrops[0].self.currentMinutesWatched = a;
@@ -54,7 +43,6 @@ function inventory(a = 195, b = null) {
   return c;
 }
 
-/** One poll a minute. at(i) gives { streams, session, campaigns }; returns every state and its time. */
 function run(polls, at, step = MIN) {
   let s;
   const seen = [];
@@ -68,9 +56,6 @@ function run(polls, at, step = MIN) {
   return seen;
 }
 
-// 1. The headline on a channel just opened.
-
-/** echo_247 sits unstarted in a background tab for 6 polls; Foxtrot opens in front at poll 6. */
 const besideUnstarted = (order = 'echo-first', foxPlayer = true, session = () => null) => (i) => {
   const e = stream(1, echo, 100 + i * 60, true);
   const f = i >= 6 ? [stream(2, fox, 10 + (i - 6) * 60, false, foxPlayer)] : [];
@@ -87,15 +72,13 @@ for (const order of ['echo-first', 'fox-first']) {
       assert.equal(p.s.verdict.code, 'waiting', `${(p.now - T0) / MIN}: Foxtrot's first minutes are a wait`);
       assert.ok(!`${head} ${detail} ${chip.title}`.includes('echo_247'), `${(p.now - T0) / MIN}: Foxtrot's page names echo_247: ${head} / ${chip.title}`);
     }
-    // Its grace over and still not started: now it is Foxtrot's own news.
     const last = seen[11];
     assert.equal(last.s.verdict.unstarted, true);
     assert.match(last.s.verdict.message, /Foxtrot/);
   });
 }
 
-test('a tab with no player answer cannot take the headline from the tab in front', () => {
-  // echo_247 in front and unstarted; a Foxtrot tab whose player was never read opens behind it.
+test('a tab with no player answer (opened behind an unstarted echo_247 in front) cannot take the headline from the tab in front', () => {
   const seen = run(10, (i) => ({ streams: [stream(1, echo, 100 + i * 60, false), ...(i >= 6 ? [stream(2, fox, 0, false, false)] : [])] }));
   assert.match(seen[7].s.verdict.message || '', /echo_247/);
 });
@@ -110,7 +93,6 @@ test('the session naming the new channel with no minutes still reads as its firs
 });
 
 test('a page checked before its video mounts already counts as the tab in front', () => {
-  // readPlayer() in background.js answers { hasVideo: false, hidden: document.hidden } with no <video>.
   const seen = run(9, (i) => {
     const f = i >= 6 ? [{ ...stream(2, fox, 0, false), player: i === 6 ? { hasVideo: false, hidden: false } : stream(2, fox, (i - 6) * 60, false).player }] : [];
     return { streams: [stream(1, echo, 100 + i * 60, true), ...f] };
@@ -118,9 +100,7 @@ test('a page checked before its video mounts already counts as the tab in front'
   for (const p of seen.slice(6)) assert.equal(p.s.verdict.code, 'waiting', `${(p.now - T0) / MIN}: ${p.s.verdict.message}`);
 });
 
-test('a new tab in front does not make a badge warning fire twice', () => {
-  // A badge with no minutes warns ("Drops not being tracked", key limited). A tab opened in front
-  // and then closed again must not bring the same notification back.
+test('a new tab opened in front and closed again does not bring back a badge warning ("Drops not being tracked", key limited)', () => {
   const badgeCamp = { ...camp('camp-badge', [{ id: 'badge-1', name: 'Badge', required: 60 }]), channelOwned: true, game: null };
   const india = channel('20000015', 'india', 'India', [badgeCamp]);
   const seen = run(14, (i) => ({ streams: [stream(1, india, 100 + i * 60, false), ...(i >= 6 && i < 10 ? [stream(2, fox, 10 + (i - 6) * 60, false)] : [])] }));
@@ -128,14 +108,11 @@ test('a new tab in front does not make a badge warning fire twice', () => {
   assert.equal(warnings.length, 1, JSON.stringify(warnings));
 });
 
-test('switching which tab is in front does not notify again', () => {
-  // The same two unstarted tabs, the front one swapping every poll, past both graces.
+test('switching which tab is in front every poll (two unstarted tabs, past both graces) does not notify again', () => {
   const seen = run(16, (i) => ({ streams: [stream(1, echo, 100 + i * 60, i % 2 === 0), stream(2, fox, 100 + i * 60, i % 2 === 1)] }));
   const warnings = seen.flatMap((p) => p.events.filter((e) => e.type === 'warning'));
   assert.ok(warnings.length <= 1, JSON.stringify(warnings));
 });
-
-// 2. Checking a new channel at once.
 
 test('a page asks for a check when its channel is not in the last poll, and only then', () => {
   const s = run(3, (i) => ({ streams: [stream(1, alpha, 100 + i * 60, false)] }))[2].s;
@@ -143,7 +120,6 @@ test('a page asks for a check when its channel is not in the last poll, and only
   assert.equal(checkNeeded(s, 'alphatv', true), null);
   assert.equal(checkNeeded(s, null, true), null, 'not a channel page');
   assert.equal(checkNeeded(null, 'foxtrot', true), null, 'no state yet: content.js already polls a missing state');
-  // Seen last poll as a background tab, now in front: the headline picks the tab in front.
   const behind = run(3, (i) => ({ streams: [stream(1, alpha, 100 + i * 60, true)] }))[2].s;
   assert.equal(checkNeeded(behind, 'alphatv', true), 'shown');
   assert.equal(checkNeeded(behind, 'alphatv', false), null);
@@ -155,9 +131,7 @@ test('the Badges tab on a channel not checked yet does not say its page must be 
   assert.ok(!/needs its own page open/.test(section.note), section.note);
 });
 
-test('a lower reading needs time as well as polls before it is believed', () => {
-  // Three polls 10 seconds apart reading 190 after 195, then 195 again: the extra checks a new
-  // channel brings must not turn a stale read into a credited minute.
+test('a lower reading needs time as well as polls before it is believed: extra checks from a new channel (190 after 195, 10s apart) must not turn a stale read into a credited minute', () => {
   let s;
   const poll = (minutes, now) => { s = update(s, { campaigns: inventory(minutes), rewardIds: [], session: null, sessions: [], streams: [stream(1, alpha, (now - T0) / 1000, false)] }, now); };
   poll(195, T0);
@@ -178,10 +152,7 @@ test('a lower reading over three polls a minute apart is still believed', () => 
   assert.equal(s.drops[POUCH].peak, 190);
 });
 
-// 3. "Earning slowly" belongs to the channel Twitch credits.
-
-test('a slow channel does not make the next one read slow', () => {
-  // AlphaTV credited every other minute for 20 minutes, then Twitch credits Bravo every minute.
+test('a slow channel (AlphaTV, every other minute for 20 minutes) does not make the next one credited (Bravo, every minute) read slow', () => {
   const at = (i) => {
     const a = 150 + Math.ceil(Math.min(i, 20) / 2);
     const b = i >= 20 ? 10 + (i - 20) : null;
@@ -197,7 +168,6 @@ test('a slow channel does not make the next one read slow', () => {
     assert.equal(p.s.verdict.slow, false, `${(p.now - T0) / MIN}: Bravo counting every minute reads slow`);
     assert.ok(!/slowly/.test(chipView(p.s, p.now, 'bravo', {}).title));
   }
-  // The strip under it still covers every minute shown.
   assert.equal(seen[23].s.rate.watched, 23, 'all but the first check, a baseline');
 });
 
@@ -211,8 +181,6 @@ test('a session that fails on some polls does not hide a channel that really is 
   assert.equal(seen[19].s.verdict.slow, true);
 });
 
-// 4. A campaign not started yet lists its drops.
-
 test("a campaign Twitch has not started lists its drops, with no minutes, on its own channel", () => {
   const seen = run(3, (i) => ({ streams: [stream(2, fox, 10 + i * 60, false)] }));
   const { s, now } = seen[2];
@@ -223,9 +191,7 @@ test("a campaign Twitch has not started lists its drops, with no minutes, on its
   assert.equal(chipView(s, now, 'foxtrot', {}).pct, null, 'no percentage from a drop with no minutes');
 });
 
-test('those drops do not replace another tab’s progress on its page', () => {
-  // AlphaTV earning in the background, Foxtrot unstarted in front: Foxtrot's page keeps showing
-  // the progress the headline is about, as for a drop resting until tomorrow (chip.js).
+test('those drops do not replace another tab’s progress on its page (AlphaTV earning behind, Foxtrot unstarted in front)', () => {
   const seen = run(4, (i) => ({
     streams: [stream(1, alpha, 100 + i * 60, true), stream(2, fox, 10 + i * 60, false)],
     session: { login: 'alphatv', displayName: 'AlphaTV', dropId: POUCH, minutes: 195 + i, required: 240 },

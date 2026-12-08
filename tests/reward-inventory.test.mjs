@@ -1,8 +1,4 @@
-// Twitch's reward inventory (ViewerRewardDropInventory), from the answer its Inventory page got on
-// 2026-11-19. It is the only source of a repeating reward drop's 24-hour window, and of a channel
-// badge's minutes when the session is silent. Its readings are shown and never judged: on
-// 2026-11-18 the tracker saw about 15 of the 250 minutes Twitch counted on that campaign, and
-// called a hang while it counted. Through the real parser and the real tracker.
+// NOTE: ViewerRewardDropInventory is the only source of a reward drop's 24-hour window; on 2026-11-18 the tracker saw about 15 of the 250 minutes Twitch counted and called a hang, answer captured 2026-11-19
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -34,7 +30,6 @@ test('parse: watch groups with their window and repeats, nothing else; unreadabl
   assert.equal(parseRewardInventory({ errors: [{ message: 'failed integrity check' }], data: null }), null);
 });
 
-/** Twitch for one channel, GTAVI's reward campaign or the 2026-11-06 badge. rewardAnswer: what the reward inventory answers. */
 function twitch({ login, available, session, rewardAnswer, onReward }) {
   return async (_url, init) => {
     const ops = JSON.parse(init.body);
@@ -86,7 +81,7 @@ test('day two, window ended: Twitch\'s 0 of 60 is shown, the channel is quiet, a
 });
 
 test('today\'s already earned: quiet, and the next one starts when the window ends, at a time', async () => {
-  const T = Date.parse('2026-11-18T15:30:00Z'); // Inside the window that began 11:17 that day.
+  const T = Date.parse('2026-11-18T15:30:00Z');
   let s;
   for (let i = 0; i < 6; i++) s = await poll(s, T + i * MIN, i, gta(withDvd(60)));
   assert.equal(s.streams[0].channelState, 'reward', 'good news, not an amber "not counting yet" every day');
@@ -125,7 +120,6 @@ test('a badge the session is silent on: its minutes come from the reward invento
   const T = Date.parse('2026-11-06T19:00:00Z');
   let s;
   for (let i = 0; i < 8; i++) s = await poll(s, T + i * MIN, i, { login: 'charlie', available: badgeFx.mixed, rewardAnswer: inv });
-  // Judged like any drop since 2026-11-19: flat for 8 minutes on a playing tab is a stall.
   assert.equal(s.streams[0].channelState, 'eligible');
   assert.deepEqual(s.active.filter((d) => d.id === BADGE_DROP).map((d) => [d.minutes, d.required]), [[2, 180]]);
   assert.equal(s.streams[0].badges[0].drops.find((d) => d.id === BADGE_DROP).minutes, 2, 'the Badges tab shows it too');
@@ -169,8 +163,6 @@ test('the reward call failing never costs the poll, and the last good answer is 
 test('switching between the window and the session\'s running total is not read as minutes credited', async () => {
   const T = Date.parse('2026-11-19T15:30:00Z');
   const session = { channel: { displayName: 'echo', id: '20000009', name: 'echo' }, currentMinutesWatched: 250, dropID: DVD, game: null, requiredMinutesWatched: 60 };
-  // A poll every minute, so no gap resets the marks: the reward call works twice, then fails for
-  // good, the held answer runs out, and the session's 250 takes over from the window's 0.
   let s;
   for (let i = 0; i < 20; i++) {
     const answer = i < 2 ? withDvd(60) : { errors: [{ message: 'down' }] };
@@ -182,7 +174,7 @@ test('switching between the window and the session\'s running total is not read 
 });
 
 test('the minute log records both raw readings on a reward channel, flat too, and leaves them out of the comparison', async () => {
-  // Flat, as on 2026-11-19 at 15:55: nothing rising, so the tracker has chosen no session.
+  // NOTE: flat with nothing rising, so the tracker has chosen no session, seen 2026-11-19 at 15:55
   const T = Date.parse('2026-11-19T15:30:00Z');
   const session = { channel: { displayName: 'echo', id: '20000009', name: 'echo' }, currentMinutesWatched: 250, dropID: DVD, game: null, requiredMinutesWatched: 60 };
   let s;
@@ -200,7 +192,6 @@ test('credit landing: the window and the session rise together, and each minute 
   const T = Date.parse('2026-11-19T15:30:00Z');
   const sess = (m) => ({ channel: { displayName: 'echo', id: '20000009', name: 'echo' }, currentMinutesWatched: m, dropID: DVD, game: null, requiredMinutesWatched: 60 });
   let s;
-  // Already running and flat, then Twitch starts this window.
   for (let i = 0; i < 3; i++) s = await poll(s, T + i * MIN, i, gta(withDvd(0, 1, '2026-11-20T15:00:00Z'), { session: sess(250) }));
   for (let i = 3; i < 7; i++) s = await poll(s, T + i * MIN, i, gta(withDvd(i - 2, 1, '2026-11-20T15:00:00Z'), { session: sess(247 + i) }));
   assert.equal(s.drops[DVD].peak, 4, 'the window\'s mark is the window\'s minutes');

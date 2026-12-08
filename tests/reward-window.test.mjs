@@ -1,5 +1,4 @@
-// A repeating reward drop's window ending between two reward inventory reads (2026-11-20: read
-// 60 of 60 at 17:49:43, window ended 17:50:15, Twitch counting the next one by 17:52).
+// NOTE: a reward window ended between two inventory reads: 60 of 60 at 17:49:43, window ended 17:50:15, next one counting by 17:52, seen 2026-11-20
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rewardsDue, openWindowUnknown, REWARD_HOLD_MS, REWARD_RETRY_MS } from '../extension/lib/tracker.js';
@@ -20,7 +19,6 @@ test('rewardsDue: asked once a window it read has ended, not every poll before o
 });
 
 test('rewardsDue: a failed re-ask waits REWARD_RETRY_MS, and stops once the held answer is gone', () => {
-  // A failed call moves rewardCheck.at (ok false) but keeps the held answer's own read time.
   const failedAt = END + 60000;
   const failed = { rewardCheck: { at: failedAt, ok: false }, rewardInv: { at: READ, groups: [group()] } };
   assert.equal(rewardsDue(failed, failedAt + 60000), false, 'not the very next poll');

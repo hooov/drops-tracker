@@ -1,5 +1,4 @@
-// The e2e and screenshot scripts run against the real clock, so captured campaign dates expire.
-// On 2026-11-08 the e2e failed because a badge campaign in the fixture had ended for real.
+// NOTE: e2e and screenshot scripts run on the real clock, so captured campaign dates expire; the e2e failed on an ended fixture badge campaign, seen 2026-11-08
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

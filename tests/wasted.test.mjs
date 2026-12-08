@@ -1,7 +1,4 @@
-// Minutes Twitch spends where they cannot help, and what My Drops lists meanwhile. Shaped on two
-// debug bundles from 2026-11-09: Twitch kept crediting a channel badge already earned (362 and 363
-// of 360) ahead of an open Marvel Rivals tab, then credited a World of Tanks drop needing 179
-// minutes with about 95 left in its campaign. Through the real tracker, not hand-made state.
+// NOTE: shaped on two debug bundles: Twitch kept crediting an earned channel badge (362 and 363 of 360) ahead of an open Marvel Rivals tab, then a World of Tanks drop needing 179 minutes with about 95 left, seen 2026-11-09
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { badge } from '../extension/lib/tracker.js';
@@ -13,13 +10,12 @@ const T0 = Date.parse('2026-11-09T14:00:00Z');
 const MIN = 60000;
 const LATER = '2026-11-20T00:00:00Z';
 const REWARDS = { ids: [], complete: true };
-const OWNED = { ids: ['loyalty-benefit'], complete: true }; // Twitch lists an earned badge as owned.
+const OWNED = { ids: ['loyalty-benefit'], complete: true };
 const player = (i) => ({ hasVideo: true, paused: false, ended: false, readyState: 4, currentTime: 100 + i * 60 });
 const watch = (id, minutes, required, endAt = LATER) => ({
   id, name: id, status: 'ACTIVE', endAt,
   timeBasedDrops: [{ id: `${id}-drop`, name: `${id} reward`, requiredMinutesWatched: required, endAt, self: { currentMinutesWatched: minutes, isClaimed: false, hasPreconditionsMet: true } }],
 });
-// A channel badge: never in Inventory, its minutes come only from the session.
 const BADGE = { id: 'badge', name: 'Loyalty badge', channelOwned: true, endAt: LATER, benefitIds: ['loyalty-benefit'], watchDrops: [{ id: 'badge-drop', name: 'loyalty', required: 360 }] };
 const chan = (login, campaigns) => ({
   id: login, login, displayName: login, live: true, campaigns,
@@ -32,8 +28,6 @@ function poll(s, i, { campaigns, channels, sessions, rewards = REWARDS }) {
   return update(s, { campaigns, rewards, session: sessions[0] ?? null, sessions, streams: channels.map((c, n) => stream(c, i, n + 1)) }, T0 + i * MIN);
 }
 
-// Golf-like: the badge earned at 360 and owned from then on, its session still rising past it;
-// rivals open in another tab, not rising. As in the bundle: golf reads "finished", not eligible.
 function badgeRun(withRivalsTab) {
   const golf = chan('golf', [BADGE]);
   const india = chan('india', [{ id: 'rivals' }]);
@@ -108,9 +102,7 @@ test('ordinary earning is not called wasted', () => {
   assert.equal(chipView(s, T0 + 2 * MIN, 'india').tone, 'ok');
 });
 
-test('a session still naming an earned drop while the next drop rises is not called wasted', () => {
-  // Drop a (60) earned; b (240) in the same campaign keeps rising, as drops in a campaign tick
-  // together. The session never names b, so the tracker falls back to the last one, which is a.
+test('a session still naming an earned drop (a) while the next drop (b, same campaign, ticking together) rises is not called wasted', () => {
   const india = chan('india', [{ id: 'rivals' }]);
   const camp = (m) => ({
     id: 'rivals', name: 'rivals', status: 'ACTIVE', endAt: LATER,
@@ -121,14 +113,12 @@ test('a session still naming an earned drop while the next drop rises is not cal
   });
   let s;
   for (let i = 0; i < 6; i++) {
-    const m = 57 + i; // a reaches 60 and stops (capped); b keeps going
+    const m = 57 + i;
     s = poll(s, i, { campaigns: [camp(m)], channels: [india], sessions: [session('india', 'a', Math.min(m, 60), 60)] });
   }
   assert.equal(s.session?.dropId, 'a', 'the session still names the earned drop');
   assert.equal(s.verdict.code, 'earning');
   assert.equal(s.verdict.wasted, null, 'b is rising: ordinary earning');
-  // The earned drop has left the active list, but its campaign is the one rising: its next
-  // drop's percentage still shows on the toolbar badge and the chip.
   assert.equal(s.creditedCampaign, 'rivals');
   assert.equal(badge(s).text, `${s.active[0].pct}%`);
   assert.equal(chipView(s, T0 + 5 * MIN, 'india').pct, s.active[0].pct);
@@ -139,14 +129,12 @@ test('a quiet poll between credits keeps the warning instead of flickering it of
   assert.equal(s.verdict.wasted?.reason, 'earned');
   const golf = chan('golf', [BADGE]);
   const india = chan('india', [{ id: 'rivals' }]);
-  // Same reading as the last poll: nothing rose this minute.
   const quiet = poll(s, 5, { campaigns: [watch('rivals', 69, 360)], channels: [golf, india], sessions: [session('golf', 'badge-drop', 362, 360)], rewards: OWNED });
   assert.equal(quiet.verdict.code, 'earning');
   assert.equal(quiet.verdict.wasted?.reason, 'earned');
 });
 
 test('credited outside this browser: nothing to close here, so no call to action', () => {
-  // The session names a channel with no tab here. Its drop is earned, but there is nothing to close.
   const india = chan('india', [{ id: 'rivals' }]);
   let s;
   for (let i = 0; i < 3; i++) {
@@ -155,18 +143,16 @@ test('credited outside this browser: nothing to close here, so no call to action
   assert.equal(s.verdict.wasted ?? null, null);
 });
 
-// Live test 2026-11-14: the poll where a 30-minute drop reached 30 of 30 read as "already earned,
-// Twitch is still crediting it" for one poll. Reaching the requirement is earning it, not waste.
+// NOTE: the poll where a 30-minute drop reached 30 of 30 read as "already earned, still crediting" for one poll, seen 2026-11-14
 test('the minute that completes a drop is not called wasted', () => {
   const india = chan('india', [{ id: 'rivals' }]);
   let s;
   [28, 29, 30].forEach((m, i) => {
-    // As on Twitch: the poll that reaches the requirement already lists the drop as earned
-    // (a dropInstanceID), so it leaves the active list in that same poll.
+    // NOTE: the poll that reaches the requirement already lists the drop as earned (a dropInstanceID), so it leaves the active list in that poll, seen 2026-11-14
     const campaign = watch('rivals', m, 30);
     if (m >= 30) campaign.timeBasedDrops[0].self.dropInstanceID = 'instance-1';
     s = poll(s, i, { campaigns: [campaign], channels: [india], sessions: [session('india', 'rivals-drop', m, 30)] });
-    assert.equal(s.verdict.wasted ?? null, null, `poll at ${m} of 30`); // The first poll is waiting: no field at all.
+    assert.equal(s.verdict.wasted ?? null, null, `poll at ${m} of 30`);
   });
   assert.equal(s.verdict.code, 'earning');
 });
@@ -210,8 +196,7 @@ test('a listed drop reaching its requirement exactly is not called wasted', () =
   assert.equal(s.verdict.wasted ?? null, null);
 });
 
-// Live test 2026-11-14: after the credited badge tab was closed, the warning kept telling the user
-// to close it for two quiet polls. A kept judgement needs the same channel still open.
+// NOTE: after the credited badge tab was closed, the warning kept saying to close it for two quiet polls, seen 2026-11-14
 test('closing the wasted channel clears the warning on the next quiet poll', () => {
   const s = badgeRun(true);
   assert.equal(s.verdict.wasted?.reason, 'earned');

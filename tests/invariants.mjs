@@ -1,18 +1,10 @@
-// One rule every replay must keep, checked on every poll: a drop Twitch is crediting on an open
-// channel is listed in that channel's My Drops, and the channel never reads "Sub drops only" or
-// "No Drops". Every tracking miss so far broke it one case at a time (a channel badge 2026-11-19,
-// a dismissed highlight 2026-11-20, an omitted OSRS watch drop 2026-11-22).
-// "Crediting" is read from Twitch's own answers fed into the poll, never from the tracker's state:
-// the session names an open channel, its minutes rose since the previous poll's answer, and they
-// are under the drop's requirement (over it, a reward campaign's running total, not this drop).
-// Harnesses import `update` from here instead of tracker.js.
+// NOTE: harnesses import `update` from here instead of tracker.js; every tracking miss so far (channel badge, dismissed highlight, omitted OSRS watch drop) broke this rule one case at a time, seen 2026-11-22
 import { update as realUpdate } from '../extension/lib/tracker.js';
 import { channelDrops } from '../extension/lib/chip.js';
 
-// The session answers each state was built from. Bound: a WeakMap, gone with the state.
 const fedWith = new WeakMap();
+/** Polls and credited drops put through the invariant; INVARIANT_COUNT=1 npm test prints them per test file. */
 export const checked = { polls: 0, credited: 0 };
-// INVARIANT_COUNT=1 npm test: how many polls and credited drops each test file put through it.
 if (process.env.INVARIANT_COUNT === '1') process.on('exit', () => console.log(`invariant ${process.argv[1]?.split(/[\\/]/).pop()}: ${checked.polls} polls, ${checked.credited} credited`));
 
 /** The credited drops this poll that a view leaves out, as readable strings. */

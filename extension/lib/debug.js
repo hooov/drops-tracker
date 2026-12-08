@@ -1,5 +1,3 @@
-// The Debug tab: what the tracker currently believes, and a bundle to paste when reporting a
-// problem. Pure, no chrome.*.
 import { dropOps } from './pageops.js';
 
 const ago = (ms) => {
@@ -75,7 +73,7 @@ export function debugStreams(state) {
   }));
 }
 
-// Named one by one so anything added to storage later stays out until someone decides otherwise.
+// WARNING: named one by one so anything added to storage later stays out of the bundle until decided. seen 2026-11-07
 const STATE_FIELDS = [
   'lastPollAt', 'lastOkAt', 'lastGainAt', 'resumeAt', 'closedAt', 'closedName', 'earnerTabs', 'tracking',
   'lostAt', 'verdict', 'rate', 'timeline', 'streams', 'session', 'active', 'pending', 'resting', 'upcoming', 'unclaimed', 'tabs', 'drops',
@@ -93,12 +91,9 @@ export function debugBundle({ state, settings, hashes, autoReload, directory, mi
     state: picked,
     hashes: { working: hashes?.working ?? {}, learned: hashes?.learned ?? {} },
     autoReload: autoReload ?? null,
-    // The list itself is public and long, so only how it stands.
     directory: directory ? { at: directory.at ?? null, triedAt: directory.triedAt ?? null, error: directory.error ?? null, campaigns: directory.campaigns?.length ?? 0 } : null,
     minuteLog: Array.isArray(minuteLog) ? minuteLog : [],
-    // Operation names, hashes and variable types only (lib/pageops.js), so nothing identifying.
     pageOps: pageOps && typeof pageOps === 'object' ? pageOps : {},
-    // Reward names and art per day from Twitch's channel page (twitch.js parseDayRewards): campaign data, nobody's progress.
     dayRewards: Array.isArray(dayRewards) ? dayRewards : [],
   };
 }

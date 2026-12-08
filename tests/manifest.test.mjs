@@ -8,7 +8,6 @@ const ext = join(dirname(fileURLToPath(import.meta.url)), '..', 'extension');
 const read = (path) => readFileSync(join(ext, path), 'utf8');
 const manifest = JSON.parse(read('manifest.json'));
 
-/** Modules a Twitch page has to be allowed to load: what content.js imports, and what those import. */
 function modulesLoadedOnThePage() {
   const found = new Set();
   const visit = (path) => {
@@ -52,18 +51,14 @@ test('the page hook runs in the page and early enough to see the first request',
   assert.equal(bridge.world, undefined, 'the bridge needs extension APIs, so it cannot run in the page');
 });
 
-// Each permission is justified in the Chrome Web Store listing and described in the privacy policy
-// at hovjsyy.dev/drops-tracker/privacy/. Adding one means updating both, and it may trigger a new
-// install warning that disables the extension for existing users until they accept it.
+// WARNING: a new permission needs the Web Store listing and the privacy policy updated and may disable the extension for existing users until they accept a new install warning, https://hovjsyy.dev/drops-tracker/privacy/
 test('permissions are exactly the reviewed set', () => {
   assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'cookies', 'notifications', 'scripting', 'storage', 'webRequest']);
-  // Only the hosts the code uses (store-policy audit, 2026-11-09): the wildcard also covered
-  // passport, dashboard and every other Twitch subdomain.
+  // NOTE: only the hosts the code uses; a twitch.tv wildcard also covered passport, dashboard and every other subdomain, seen 2026-11-09
   assert.deepEqual(manifest.host_permissions, ['https://www.twitch.tv/*', 'https://m.twitch.tv/*', 'https://gql.twitch.tv/*']);
 });
 
-// "tabs" adds the "Read your browsing history" warning. Host permissions already expose url for
-// Twitch tabs, which is all this reads, but only when every query is filtered to Twitch.
+// WARNING: the "tabs" permission adds the "Read your browsing history" warning; host permissions already expose url for Twitch tabs only if every query is filtered to Twitch, seen 2026-11-08
 test('every tabs.query is filtered to Twitch or the active tab', () => {
   for (const file of ['background.js', 'popup.js']) {
     for (const [call] of read(file).matchAll(/chrome\.tabs\.query\([^)]*\)/g)) {

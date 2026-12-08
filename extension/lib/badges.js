@@ -1,12 +1,9 @@
-// The Badges tab: the badge drops of the channel being looked at, and the badges not earned yet.
-// Pure, no chrome.*.
 import { span, day, categoryUrl, directoryError, endsText } from './directory.js';
 
-// How old the last whole owned list may be and still prove a reward is not owned. Polls run every
-// minute with or without a stream, and about half answer this field, so it is normally minutes old.
+/** How old the last whole owned list may be and still prove a reward is not owned. */
 export const OWNED_FRESH_MS = 30 * 60000;
 
-// Owner of the global badge campaigns in the sitewide list (OSRS, DOOM, Gallica, Winter Drops Fest).
+/** Owner of the global badge campaigns in the sitewide list. */
 export const GLOBAL_SUB_OWNER = 'Twitch Gaming';
 
 /**
@@ -32,14 +29,6 @@ const DAY_S = 86400;
 const positive = (n) => (Number.isFinite(n) && n > 0 ? n : null);
 const reading = (n) => (Number.isFinite(n) && n >= 0 ? n : null);
 
-/**
- * What is left to watch of one group of a seen campaign, or null when what it needs is not known
- * (stored before this was kept, or unreadable).
- * minutes: for the order only, a repeating group's days left as whole windows and unknown progress
- * as none done. known: Twitch reported progress. today: today's window is done. reached: nothing
- * left to watch. late: cannot be done before endAt even at the soonest, judged from the reading's
- * own time, so an old reading never says it of minutes that could have been watched since.
- */
 function groupNeed(c, g, state, now) {
   const required = positive(g.minutes);
   const times = positive(g.times);
@@ -50,8 +39,6 @@ function groupNeed(c, g, state, now) {
   const ends = positive(c.endAt) ?? Infinity;
   const blocked = inv?.preconditionsMet === false;
   if (times === 1) {
-    // Inventory's own minutes are read every poll, with or without a stream. A running total or a
-    // held reading is not this drop's progress (tracker.js rewardCampaigns).
     const own = objects(state?.active).find((x) => same(x) && !x.unjudged && !x.held);
     const at = own ? positive(state.lastOkAt) : invAt;
     const minutes = at == null ? null : reading(own ? own.minutes : inv?.windowEnd == null ? inv?.minutes : null);
@@ -72,8 +59,7 @@ function groupNeed(c, g, state, now) {
         : minutes > 0 ? `Watch ${span(left)} more, ${minutes} of ${required} min done` : `Watch ${span(required)}`,
     };
   }
-  // The window's minutes and the days granted are only in the reward inventory (2026-11-19). A
-  // campaign missing from it is unknown, never zero.
+  // NOTE: the window's minutes and days granted are only in the reward inventory; a campaign missing from it is unknown, never zero, seen 2026-11-19
   const read = inv && invAt != null ? inv : null;
   const grants = reading(read?.grants);
   const opens = read?.nextEligibleAt ?? null;
@@ -81,10 +67,9 @@ function groupNeed(c, g, state, now) {
   const inWindow = windowEnd != null && now < windowEnd && invAt < windowEnd;
   const minutes = inWindow ? reading(read.minutes) : null;
   const partWay = minutes != null && minutes < required;
-  // Twitch's next start has never been captured set, so it says nothing against an open window.
+  // NOTE: Twitch's next start has never been captured set, so it says nothing against an open window, seen 2026-11-19
   const today = minutes >= required || (!partWay && opens != null && now < opens);
-  // Read from Twitch's own client, 2026-11-22 (tracker.js dayIndex): a claimable day is done and
-  // not granted yet; any other day at its minutes is already in the grants.
+  // NOTE: read from Twitch's own client (tracker.js dayIndex): a claimable day is done and not granted yet, seen 2026-11-22
   const days = times - Math.min(times, (grants ?? 0) + (grants != null && read.status === 'CLAIMABLE' ? 1 : 0));
   const reached = days === 0;
   const unit = g.reset === DAY_S;
@@ -107,7 +92,6 @@ function groupNeed(c, g, state, now) {
         : minutes > 0 ? `${watch}, ${minutes} of ${required} min ${unit ? 'today' : 'so far'}` : watch,
   };
 
-  /** The soonest all of it could be done: every window opening as the one before it ends. */
   function soonest() {
     const reset = g.reset * 1000;
     const whole = required * 60000;
@@ -119,30 +103,19 @@ function groupNeed(c, g, state, now) {
   }
 }
 
-/**
- * What the row says of the watching left, from its groups not proven earned. Drops in one campaign
- * tick together (facts, 2026-11-06 and 11-19), so the campaign's watch time is its longest group's.
- * able: something in it can gain now. slack: ms to spare, what "Next" is ordered by, days as whole
- * windows; null when nothing is left or known.
- */
+// NOTE: drops in one campaign tick together, so the campaign's watch time is its longest group's (docs/twitch-drops-facts.md), seen 2026-11-19
 function watchLeft(c, open, now) {
-  // Each missing badge cannot be done. Not said of a campaign partly read: the rest may be doable.
   const missing = open.filter((o) => o.missing);
   const allLate = missing.length > 0 && missing.every((o) => o.need?.late);
   const todo = open.filter((o) => o.need && !o.need.reached && !o.need.late);
   const daily = open.filter((o) => o.need?.daily && !o.need.reached);
   const inTime = daily.filter((o) => !o.need.late);
   const days = inTime.length ? inTime : daily;
-  // Every daily group done today: one with no reading got those same minutes, so it is not "none
-  // done" (GTAVI's last badge, listed as an hour, waits on its days). Too late to finish or not.
+  // NOTE: with every daily group done today, one with no reading got those same minutes, so it is not "none done", seen 2026-11-24
   const dayDone = days.length > 0 && days.every((o) => o.need.today);
   const gains = todo.filter((o) => !o.need.today && !o.need.blocked && (!dayDone || o.need.known));
-  // A missing badge itself, or one that waits on the campaign's other rewards (GTAVI's last badge:
-  // at its minutes and not given, or requirements Twitch says are unmet) and one of those known to
-  // be in progress.
   const able = gains.some((o) => o.missing) || (missing.some((o) => o.need?.waiting) && gains.some((o) => o.need.known));
   const longestOf = (list) => list.reduce((a, o) => (a && a.need.minutes >= o.need.minutes ? a : o), null)?.need ?? null;
-  // Said: what can gain now, so one group done for today does not speak for another that is not.
   const pick = able ? todo.filter((o) => !o.need.today) : todo.length ? todo : open.filter((o) => o.need);
   const longest = longestOf(pick);
   const texts = (list) => new Set(list.map((o) => o.need?.text)).size;
@@ -154,20 +127,18 @@ function watchLeft(c, open, now) {
     late: allLate && !c.cut,
     able: able && missing.length > 0 && !allLate,
     slack: todo.length && ends != null ? ends - now - longestOf(todo).minutes * 60000 : null,
-    // Per badge only where they differ; with one text the row's own line says it.
     perBadge: texts(open) > 1,
   };
 }
 
 const lower = (text) => text.charAt(0).toLowerCase() + text.slice(1);
 
-/** A seen campaign's badges: null when they are all proven, or when nothing says it has any. */
 function seenRow(c, sitewide, state, claimed, left, now) {
   if (!c.badge && !sitewide) return null;
   const missing = [];
   const unknown = [];
-  const counted = new Map(); // Reward ID to owned, missing or unknown.
-  const open = []; // Groups with a reward not proven earned.
+  const counted = new Map();
+  const open = [];
   let owned = 0;
   let countable = !c.cut;
   let solo = null;
@@ -176,10 +147,10 @@ function seenRow(c, sitewide, state, claimed, left, now) {
     const found = new Set();
     const ids = [];
     for (const r of objects(g.rewards)) {
-      if (!counted.has(r.id)) { // Counted once: one badge can be offered by two groups.
+      if (!counted.has(r.id)) {
         if (!r.badge) countable = false;
         const has = claimed.has(`${c.id}/${g.id}`) ? true : rewardOwned(state, r.id, now);
-        // Likely earned (tracker.js leftDrops) is not proof either way.
+        // NOTE: likely earned (tracker.js leftDrops) is not proof either way, seen 2026-11-24
         const is = has === true ? 'owned' : has === false && r.badge && !left.has(g.id) ? 'missing' : 'unknown';
         counted.set(r.id, is);
         const art = httpsOr(r.art);
@@ -229,10 +200,9 @@ function whereText(c) {
   ].filter(Boolean).join(' ');
 }
 
-const endsLine = (endAt, now) => endsText(endAt, now).replace(/^e/, 'E'); // A line of its own here.
+const endsLine = (endAt, now) => endsText(endAt, now).replace(/^e/, 'E');
 const KIND_ORDER = ['missing', 'unseen', 'unknown'];
 const byEnd = (a, b) => (a.endAt ?? Infinity) - (b.endAt ?? Infinity) || String(a.name).localeCompare(String(b.name));
-// Infinity - Infinity is NaN, which falls through to the next key.
 const bySlack = (a, b) => (a.slack ?? Infinity) - (b.slack ?? Infinity) || byEnd(a, b);
 
 /**
@@ -298,7 +268,7 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
       status: 'Open a channel in it to see its badges',
       missing: [],
       more: isDrop && !!c.subs,
-      // Not a reward campaign's minutes: it does not say if it repeats (GTAVI's six days read as 1h).
+      // NOTE: not a reward campaign's minutes; it does not say if it repeats (GTAVI's six days read as 1h), seen 2026-12-01
       watch: isDrop ? `Watch ${span(c.minutes)}` : '',
       late: false,
       able: false,
@@ -308,7 +278,7 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
     });
   }
   const next = out.filter((r) => r.kind === 'missing' && r.able && r.slack != null).sort(bySlack)[0];
-  // slack and able stay out of the rows: slack changes with the clock, and the panel redraws on change.
+  // NOTE: slack and able stay out of the rows: slack changes with the clock and the panel redraws on change, seen 2026-11-24
   return out
     .sort((a, b) => Number(b === next) - Number(a === next)
       || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)
@@ -361,17 +331,16 @@ export function globalSubDrops(directory, now) {
     if (c.kind !== 'drop' || c.owner !== GLOBAL_SUB_OWNER || typeof c.id !== 'string' || !c.name || !(now < c.endAt)) continue;
     for (const d of objects(c.subDrops)) {
       if (typeof d.id !== 'string' || !d.id || !(d.subs > 0)) continue;
-      const badge = typeof c.badge?.name === 'string' && c.badge.name ? c.badge : null; // twitch.js matchGlobalBadges.
+      const badge = typeof c.badge?.name === 'string' && c.badge.name ? c.badge : null;
       out.push({ key: `${c.id}/${d.id}`, campaignId: c.id, campaign: c.name, game: c.game, art: c.art, badge, subs: d.subs, endAt: c.endAt });
     }
   }
   return out;
 }
 
-// How often the earned rewards are asked while a global sub badge row could show (background.js).
+/** How often the earned rewards are asked while a global sub badge row could show (background.js). */
 export const EARNED_EVERY_MS = 15 * 60000;
-// The gap instead when the Badges tab is opened (hovjsyy, 2026-11-29: "instantly check when I open the
-// badges tab"), so flipping tabs asks at most once a minute.
+/** The gap instead when the Badges tab is opened, so flipping tabs asks at most once a minute. */
 export const EARNED_OPEN_MS = 60000;
 
 /**
@@ -399,10 +368,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   for (const g of objects(state?.subSeen?.groups)) {
     if (['CLAIMED', 'CLAIMABLE'].includes(g.status) || now < g.nextEligibleAt) done.add(`${g.campaignId}/${g.id}`);
   }
-  // Earned, from Twitch's earnedDropRewards (parseEarnedGroups): Horde and Alliance on 2026-11-29.
-  // Inventory's names the group; BadgeCollectionEarnedRewards' only the campaign and the reward, so a
-  // row is also done when one of its rewards is earned, or when its campaign has an earned reward and
-  // the sitewide list says that campaign has one drop, this one (all of 2026-11-29's global ones).
+  // NOTE: Inventory's earned rewards name the group; BadgeCollectionEarnedRewards names only the campaign and reward, so a row is also done by an earned reward or a one-drop campaign with one, seen 2026-11-29
   const earned = objects(state?.subEarned?.groups).filter((g) => typeof g.campaignId === 'string');
   for (const g of earned) if (typeof g.id === 'string') done.add(`${g.campaignId}/${g.id}`);
   const earnedRewards = new Set(earned.map((g) => g.rewardId).filter((id) => typeof id === 'string'));
@@ -413,7 +379,6 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   const runs = (s, id) => (s.campaignIds || []).includes(id) || objects(s.badges).some((b) => b.id === id);
   const out = [];
   const keys = new Set();
-  // Its game's category, from the sitewide list (a seen badge keeps no game): where to find a channel to sub on.
   const games = new Map(objects(directory?.campaigns).filter((c) => typeof c.id === 'string' && c.game).map((c) => [c.id, c.game]));
   const browse = (campaignId) => {
     const game = games.get(campaignId);
@@ -422,7 +387,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   };
   for (const b of objects(seen)) {
     const key = `${b.campaignId}/${b.id}`;
-    // scope 'channel': a channel's own, stored by the first build (mergeSubBadges drops it at the next write).
+    // NOTE: scope 'channel' was stored by the first build; mergeSubBadges drops it at the next write, seen 2026-11-29
     if (!b.id || !b.campaignId || !b.name || !(b.subs > 0) || b.scope === 'channel' || keys.has(key)) continue;
     keys.add(key);
     if (!(now < b.endAt) || done.has(key)) continue;
@@ -442,13 +407,11 @@ export function subBadges({ state, seen, claimed, directory }, now) {
       browse: browse(b.campaignId),
     });
   }
-  // Not seen on a channel yet: the campaign stands in for the badge, its game's box art for the badge's.
   for (const g of globalSubDrops(directory, now)) {
     if (keys.has(g.key)) continue;
     keys.add(g.key);
     if (done.has(g.key) || earnedHere(g.campaignId, [])) continue;
     const ch = live.find((s) => runs(s, g.campaignId));
-    // The badge guessed by name from Twitch's global badges, else the game's box art.
     const badgeArt = (Array.isArray(g.badge?.art) ? g.badge.art : []).map(httpsOr).filter(Boolean);
     const box = httpsOr(g.art);
     const name = g.badge?.name || g.campaign;
@@ -466,7 +429,6 @@ export function subBadges({ state, seen, claimed, directory }, now) {
   }
   return out
     .sort((a, b) => a.subs - b.subs || byEnd(a, b))
-    // left: the pill ("2D"); ends: its tooltip, the date; urgency: its colour.
     .map(({ subs, endAt, ...shown }) => ({ ...shown, left: timeLeft(endAt, now), ends: endsText(endAt, now), urgency: urgency(endAt, now) }));
 }
 
@@ -486,8 +448,7 @@ function dropRow(d, campaignEnd, now) {
   if (d.required <= 0) {
     return { ...d, pct: null, line: d.subs > 1 ? `${d.subs} subs or gifts to earn` : 'Subscribe or gift a sub to earn', atRisk: false };
   }
-  // Seen leaving Twitch's in-progress list (tracker.js leftBadges). One reading short of the
-  // requirement is how an earned badge looked on 2026-11-20; further off, why is not known.
+  // NOTE: one reading short of the requirement is how an earned badge left Twitch's in-progress list (tracker.js leftBadges); further off, why is unknown, seen 2026-11-20
   if (d.left) {
     return {
       ...d,
@@ -498,7 +459,7 @@ function dropRow(d, campaignEnd, now) {
       atRisk: false,
     };
   }
-  // Twitch reports no minutes until the session names this drop, so "none reported" is not zero.
+  // NOTE: Twitch reports no minutes until the session names this drop, so "none reported" is not zero, seen 2026-11-20
   if (d.minutes == null) {
     return { ...d, pct: null, line: `Watch ${span(d.required)} to earn`, atRisk: false };
   }
@@ -519,7 +480,6 @@ function section(stream, now) {
   }
   if (stream.channelState === 'unknown') return { title, note: 'Cannot check this channel right now.', campaigns: [] };
   if (!stream.badges?.length) {
-    // Badge campaigns come from a query of their own (ChannelDropsCampaigns), which can fail alone.
     const note = stream.badgeLookupFailed ? "Cannot read this channel's badge drops right now." : 'No badge drops on this channel.';
     return { title, note, campaigns: [] };
   }
@@ -537,7 +497,6 @@ function section(stream, now) {
   };
 }
 
-// A badge Twitch is counting minutes on that no open channel lists (tracker.js unplacedBadges).
 function unplacedSection(unplaced) {
   const rising = (unplaced || []).filter((u) => u.rising);
   if (!rising.length) return [];
@@ -559,8 +518,7 @@ export function badgeSections(streams, login, now, unplaced) {
   if (login) {
     const stream = open.find((s) => s.login === login);
     if (stream) return [...lead, section(stream, now)];
-    // Said on the channel's own page while its first check runs (audit, 2026-11-22: "needs its own
-    // page open" read as broken there). Also true of a tab past the tab limit, never checked.
+    // NOTE: shown on the channel's own page while its first check runs; "needs its own page open" read as broken there, seen 2026-11-22
     return [...lead, { title: null, note: 'This channel has not been checked yet.', campaigns: [] }];
   }
   const withBadges = open.filter((s) => s.badges?.length);

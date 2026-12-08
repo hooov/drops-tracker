@@ -1,8 +1,4 @@
-// Watch time left, "Next" and "Cannot finish before it ends" in "Badges not earned yet"
-// (drops-tracker#18). From the captured answers, through the real parsers and the real tracker.
-// Captured as such: OSRS (one badge, its Inventory minutes) and GTAVI (a daily badge, one day of six
-// granted). No capture is part-way through a campaign whose days all count for one BADGE, so
-// Evolutions' progress is the captured GTAVI reading with Evolutions' IDs.
+// NOTE: only OSRS and GTAVI were captured; no capture is part-way through a campaign whose days all count for one BADGE, so Evolutions' progress is the captured GTAVI reading with Evolutions' IDs, hooov/drops-tracker#18
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -26,7 +22,7 @@ const DVD = '2283245e-d15c-11f1-8cdd-0a58a9feac02';
 const ULTIMATE = 'c7e4cd08-d18f-11f1-a716-0a58a9feac02';
 const IGUANA = '8aada31e-d18c-11f1-a5bd-0a58a9feac02';
 const BONES = '0cc61e0f-e351-11f1-9433-0a58a9feac02';
-const WINDOW_END = Date.parse('2026-11-19T11:17:18Z'); // The captured window's own.
+const WINDOW_END = Date.parse('2026-11-19T11:17:18Z');
 const OSRS_END = Date.parse('2026-11-30T23:59:59.999Z');
 const EVO_END = Date.parse(EVO.endAt);
 const T0 = Date.parse('2026-11-22T12:00:00Z');
@@ -41,7 +37,6 @@ const evoSeen = (now, change = () => {}) => {
   return seenOf(item([c]), '509658', now);
 };
 
-/** The captured reward inventory's GTAVI campaign, its groups' readings changed. */
 const rewardInv = (self = {}, over = {}) => {
   const answer = structuredClone(invFx);
   const [, camp] = answer.data.currentUser.inventory.viewerRewardDropCampaignsInProgress;
@@ -64,7 +59,6 @@ const evoIds = EVO.rewardGroups.map((g) => g.id);
 const evoInv = (self, ids = evoIds) => rewardInv(self, { campaignId: EVO.id, groupIds: ids, required: 20, times: 3 });
 const window = (start) => ({ currentWindow: { startedAt: new Date(start).toISOString(), expiresAt: new Date(start + DAY).toISOString() } });
 
-/** OSRS in Inventory, as captured, at these minutes. */
 const bones = (minutes, self = {}) => {
   const c = structuredClone(osrsFx.inventory);
   Object.assign(c.timeBasedDrops[0].self, { currentMinutesWatched: minutes }, self);
@@ -85,7 +79,6 @@ test('what is kept of a group: minutes, and how often it repeats', () => {
   assert.deepEqual(groupsOf(osrsSeen()), [{ minutes: 60, times: 1 }]);
   assert.deepEqual(groupsOf(gtaSeen()), [{ minutes: 60, times: 6, reset: 86400, all: false }, { minutes: 60, times: 1 }]);
   assert.deepEqual(groupsOf(evoSeen())[0], { minutes: 20, times: 3, reset: 86400, all: true });
-  // A last-chance extension's rule is not known, so nothing is judged too late on it.
   assert.equal(groupsOf(evoSeen(T0, (g) => { g[0].progressCriteria.repeatableConfig.isLastChanceExtensionEnabled = true; }))[0].all, false);
 });
 
@@ -128,9 +121,7 @@ test('too late: known minutes that no longer fit, to the minute', () => {
   const r = at(fits + MIN, poll(fits + MIN, { campaigns: [bones(30)] }));
   assert.deepEqual([r.late, r.next], [true, false]);
   assert.equal(r.watch, 'Watch 30m more, 30 of 60 min done');
-  // An older reading: it could have been watched ever since, so it is judged from its own time.
   assert.equal(at(fits + 10 * MIN, poll(fits, { campaigns: [bones(30)] })).late, false);
-  // Minutes that come from no judged reading are not known.
   const unjudged = poll(fits + MIN, { campaigns: [bones(30)] });
   for (const flag of ['unjudged', 'held']) {
     const state = { ...unjudged, active: unjudged.active.map((d) => ({ ...d, [flag]: true })) };
@@ -144,7 +135,6 @@ test('GTAVI as captured, its window over: five days left, Next, never too late',
   assert.equal(r.watch, 'Watch 1h on 5 more days');
   assert.equal(r.next, true);
   assert.deepEqual(r.missing.map((m) => [m.name, m.watch]), [['Golden Iguana', 'watch 1h'], ['GTA DVD Chest', 'watch 1h on 5 more days']]);
-  // Not one BADGE over six days (its days each give a reward), so nothing proves it too late.
   const end = Date.parse('2026-12-01T07:59:59.999Z') - HOUR / 2;
   assert.equal(row(poll(end, { rewardGroups: rewardInv() }), gtaSeen(end), end).late, false);
 });
@@ -155,23 +145,20 @@ test('GTAVI as captured, its window open and done: not Next today', () => {
   assert.equal(r.watch, 'Done for today, then 1h on 5 more days');
   assert.equal(r.next, false, 'its 1h badge shares those minutes, so unknown there is not "none done"');
   assert.equal(r.late, false);
-  // And another badge takes the place.
   const two = rows(poll(now, { rewardGroups: rewardInv() }), [...gtaSeen(now), ...osrsSeen(now)], now);
   assert.deepEqual(two.map((x) => [x.name, x.next]), [['RuneScape Bones', true], ['GTAVI Launch Celebration', false]]);
-  // Part-way through today's.
   const part = row(poll(now, { rewardGroups: rewardInv({ currentMinutesWatched: 24 }) }), gtaSeen(now), now);
   assert.deepEqual([part.watch, part.next], ['Watch 1h on 5 more days, 24 of 60 min today', true]);
 });
 
 test('GTAVI with its final badge at its minutes but not given: the days are what is left', () => {
   const now = WINDOW_END + HOUR;
-  // "The same 250 as the campaign's other reward groups" (facts, 2026-11-19).
+  // NOTE: the same 250 as the campaign's other reward groups, docs/twitch-drops-facts.md, seen 2026-11-19
   const more = { id: ULTIMATE, progressCriteria: { requirementType: 'WATCH', requirements: { minutesWatched: 60 }, repeatableConfig: null }, self: { status: 'IN_PROGRESS', currentMinutesWatched: 60, grantCount: 0, hasPreconditionsMet: false } };
   const r = row(poll(now, { rewardGroups: rewardInv({}, { more }) }), gtaSeen(now), now);
   assert.deepEqual([r.watch, r.next], ['Watch 1h on 5 more days', true]);
   const open = WINDOW_END - HOUR;
   assert.equal(row(poll(open, { rewardGroups: rewardInv({}, { more }) }), gtaSeen(open), open).next, false);
-  // Nothing left to watch that is known of: not Next, not too late.
   const done = row(poll(now, { rewardGroups: rewardInv({}, { more, groupIds: [] }) }), gtaSeen(now), now, { claimed: [{ campaignId: GTA, groupId: DVD, endAt: now + DAY }] });
   assert.deepEqual([done.watch, done.next, done.late], ['Watch time reached', false, false]);
 });
@@ -183,20 +170,16 @@ test('a daily badge: days left, today, done for today, and the next start', () =
   assert.deepEqual([part.watch, part.next], ['Each badge: watch 20m on 2 more days, 5 of 20 min today', true]);
   const done = at({ currentMinutesWatched: 20 });
   assert.deepEqual([done.watch, done.next], ['Each badge: done for today, then 20m on 2 more days', false]);
-  // The window ended with no newer reading: today's minutes there are not today's any more.
   const after = start + DAY;
   const over = row(poll(after, { prev: poll(T0, { rewardGroups: evoInv({ grantCount: 1, currentMinutesWatched: 20, ...window(start) }) }) }), evoSeen(), after);
   assert.deepEqual([over.next, over.watch], [true, 'Each badge: watch 20m on 2 more days']);
-  // Twitch's own time, with no window open.
   const later = at({ currentMinutesWatched: 20, currentWindow: null, nextEligibleAt: new Date(T0 + HOUR).toISOString() });
   assert.deepEqual([later.next, later.watch], [false, 'Each badge: done for today, then 20m on 2 more days']);
-  // Twitch's client counts a claimable day as not granted yet: it is done, and needs a claim.
+  // NOTE: Twitch's client counts a claimable day as not granted yet; it is done and needs a claim, seen 2026-11-24
   assert.equal(at({ currentMinutesWatched: 20, status: 'CLAIMABLE' }).watch, 'Each badge: done for today, then 20m on 1 more day');
-  // Grants not given: how many days are left is not known, today's minutes are.
   assert.equal(at({ currentMinutesWatched: 5, grantCount: null }).watch, 'Each badge: watch 20m on 3 days, 5 of 20 min today');
   assert.equal(at({ currentMinutesWatched: 0, grantCount: 0, currentWindow: null }).watch, 'Each badge: watch 20m on 3 days');
   assert.deepEqual([at({ grantCount: 3 }).watch, at({ grantCount: 3 }).next], ['Watch time reached', false]);
-  // Not a day: said as times.
   const weekly = evoSeen(T0, (g) => { for (const x of g) x.progressCriteria.repeatableConfig.resetIntervalSeconds = 604800; });
   assert.equal(row(poll(T0), weekly).watch, 'Each badge: watch 20m, 3 times');
 });
@@ -210,7 +193,6 @@ test('one daily badge done for today and another not: the row says the one that 
 });
 
 test('a missing badge done for today does not borrow another reward\'s minutes to be Next', () => {
-  // Evolutions' first badge with a 60-minute reward that is not a badge beside it.
   const seen = (now) => evoSeen(now, (g) => {
     g.length = 2;
     g[1].rewards[0].distributionType = 'DIRECT_ENTITLEMENT';
@@ -220,7 +202,6 @@ test('a missing badge done for today does not borrow another reward\'s minutes t
   const at = (minutes) => row(poll(T0, { rewardGroups: rewardInv({ grantCount: 1, currentMinutesWatched: minutes, ...window(T0 - HOUR) }, { campaignId: EVO.id, groupIds: evoIds.slice(0, 1), required: 20, times: 3, more: once }) }), seen());
   assert.equal(at(5).next, true);
   assert.equal(at(20).next, false);
-  // Nor one whose badge only waits to be claimed.
   const claim = { ...osrsSeen()[0], groups: [...osrsSeen()[0].groups, { id: 'x', minutes: 60, times: 1, rewards: [{ id: 'r', name: 'Skin', badge: false }] }] };
   const s = poll(T0, { campaigns: [bones(60, { dropInstanceID: 'x' })] });
   const both = { ...s, active: [...s.active, { id: 'x', campaignId: claim.id, minutes: 5 }] };
@@ -228,7 +209,6 @@ test('a missing badge done for today does not borrow another reward\'s minutes t
 });
 
 test('a daily badge too late but done for today: a badge with no reading got those minutes too', () => {
-  // Evolutions' first badge, and its second made a once-only one Twitch gives no reading for.
   const now = EVO_END - 2 * HOUR;
   const at = (minutes) => row(poll(now, { rewardGroups: evoInv({ grantCount: 1, currentMinutesWatched: minutes, ...window(now - HOUR) }, evoIds.slice(0, 1)) }), evoSeen(now, (g) => {
     g.length = 2;
@@ -250,19 +230,14 @@ test('a daily badge too late: only when even the soonest days do not fit', () =>
     const now = EVO_END - left;
     return row(poll(now, { rewardGroups: evoInv({ grantCount: 1, currentWindow: null, currentMinutesWatched: 0, ...self(now) }) }), evoSeen(now, change), now);
   };
-  // Two days left, none open: today's 20 minutes, then 20 minutes 24 hours after it started.
   assert.equal(at(DAY + 20 * MIN, () => ({})).late, false);
   const late = at(DAY + 19 * MIN, () => ({}));
   assert.deepEqual([late.late, late.next, late.watch], [true, false, 'Each badge: watch 20m on 2 more days']);
-  // The last day needs its minutes, not a whole window.
   assert.deepEqual([at(20 * MIN, () => ({ grantCount: 2 })).late, at(19 * MIN, () => ({ grantCount: 2 })).late], [false, true]);
-  // Today done: the next window opens when this one ends.
   const done = (end) => (now) => ({ currentMinutesWatched: 20, grantCount: 2, ...window(now + end - DAY) });
   assert.deepEqual([at(2 * HOUR, done(HOUR)).late, at(2 * HOUR, done(2 * HOUR - 10 * MIN)).late], [false, true]);
-  // Today part-way and one more day: after this window ends.
   const part = (end) => (now) => ({ currentMinutesWatched: 5, grantCount: 1, ...window(now + end - DAY) });
   assert.deepEqual([at(2 * HOUR, part(HOUR)).late, at(2 * HOUR, part(2 * HOUR - 10 * MIN)).late], [false, true]);
-  // Not known: days granted, a reset, a last-chance rule, a badge that may need only one day.
   assert.equal(at(HOUR, () => ({ grantCount: null })).late, false);
   for (const change of [
     (c) => { c.resetIntervalSeconds = null; },
@@ -278,7 +253,6 @@ test('one badge too late and others not: the row is still finishable, the badge 
   const r = row(poll(now, { rewardGroups: groups }), evoSeen(now), now);
   assert.deepEqual([r.late, r.next, r.watch], [false, true, 'Each badge: watch 20m on 1 more day']);
   assert.deepEqual(r.missing.filter((m) => m.late).map((m) => m.name), ['Blastoise']);
-  // A part that could not be read may be the one that can be finished.
   const cut = evoSeen(now, (g) => { g[8].rewards = null; });
   const all = poll(now, { rewardGroups: evoInv({ ...self, grantCount: 0 }) });
   assert.equal(row(all, cut, now).late, false);
@@ -286,17 +260,13 @@ test('one badge too late and others not: the row is still finishable, the badge 
 });
 
 test('Next is the least slack: the time left minus the watch time, days as whole windows', () => {
-  const now = OSRS_END - 5 * DAY; // GTAVI ends 8 hours after OSRS.
+  const now = OSRS_END - 5 * DAY;
   const all = [...osrsSeen(now), ...gtaSeen(now), ...evoSeen(now)];
-  // Unknown progress counts as none done: GTAVI's six days put it first, though OSRS ends sooner.
   assert.deepEqual(rows(poll(now), all, now).map((r) => [r.name, r.next]), [['GTAVI Launch Celebration', true], ['RuneScape Bones', false], ['Pokemon Evolutions', false]]);
-  // Five of six granted: one window, so about 4 days 8 hours against 4 days 23.
   const five = { grantCount: 5, currentWindow: null, currentMinutesWatched: 0 };
   assert.equal(rows(poll(now, { rewardGroups: rewardInv(five) }), all, now)[0].name, 'GTAVI Launch Celebration');
-  // Done for today: OSRS is Next, above it.
   const today = { grantCount: 5, currentMinutesWatched: 60, ...window(now - HOUR) };
   assert.deepEqual(rows(poll(now, { rewardGroups: rewardInv(today) }), all, now).map((r) => [r.name, r.next]), [['RuneScape Bones', true], ['GTAVI Launch Celebration', false], ['Pokemon Evolutions', false]]);
-  // Too late: after the others that can be finished.
   const end = OSRS_END - 10 * MIN;
   const late = rows(poll(end, { campaigns: [bones(1)] }), [...osrsSeen(end), ...evoSeen(end)], end);
   assert.deepEqual(late.map((r) => [r.name, r.next, r.late]), [['Pokemon Evolutions', true, false], ['RuneScape Bones', false, true]]);
@@ -309,10 +279,10 @@ test('a failed, missing or old read never gives Next or too late', () => {
   const good = poll(now, { campaigns: [bones(1)] });
   const states = [
     undefined, null, {},
-    poll(now, { complete: false, campaigns: [bones(1)] }), // A partial owned list.
+    poll(now, { complete: false, campaigns: [bones(1)] }),
     { ...good, rewards: null },
     { ...good, rewards: { ids: [] } },
-    update(good, { error: { kind: 'auth', message: 'x' } }, now), // Signed out.
+    update(good, { error: { kind: 'auth', message: 'x' } }, now),
     { ...good, rewards: { ids: [], wholeAt: now - OWNED_FRESH_MS - 1 } },
   ];
   for (const state of states) {
@@ -320,7 +290,6 @@ test('a failed, missing or old read never gives Next or too late', () => {
     assert.equal(list.length, 3);
     for (const r of list) assert.deepEqual([r.next, r.late, r.missing.some((m) => m.late)], [false, false, false]);
   }
-  // A failed poll keeps what was proven before it.
   assert.equal(rows(update(good, { error: { kind: 'network', message: 'x' } }, now), osrsSeen(now), now)[0].late, true);
 });
 
@@ -332,7 +301,6 @@ test('unseen and unknown rows are never Next; with everything owned there is non
   const listed = { ...directory, campaigns: [{ ...directory.campaigns[0], id: NIGHT.id, name: NIGHT.name }] };
   const [unknown] = rows(poll(T0), night, T0, { directory: listed });
   assert.deepEqual([unknown.kind, unknown.next, unknown.watch], ['unknown', false, 'Watch 20m on 3 days']);
-  // Only the chest is left to tell: unknown, whatever its progress.
   const left = { ...poll(T0, { owned: [IGUANA], rewardGroups: rewardInv() }) };
   assert.deepEqual([row(left, gtaSeen()).kind, row(left, gtaSeen()).next], ['unknown', false]);
   assert.deepEqual(rows(poll(T0, { owned: [IGUANA] }), gtaSeen(), T0, { claimed: [{ campaignId: GTA, groupId: DVD, endAt: T0 + DAY }] }), []);
@@ -344,10 +312,8 @@ test('an entry stored by the version before shows no watch time and is not Next'
   const state = poll(now, { campaigns: [bones(1)] });
   const old = row(state, strip(osrsSeen(now)), now);
   assert.deepEqual([old.kind, old.status, old.watch, old.next, old.late], ['missing', 'Not earned yet', '', false, false]);
-  // Seen again: replaced at once, whatever its age.
   const merged = mergeSeenBadges(strip(osrsSeen(now)), parseSeenBadges(osrsFx.channelCampaigns, '459931', now), now + MIN);
   assert.equal(merged[0].groups[0].minutes, 60);
-  // And damaged fields are unknown, not a crash.
   for (const bad of [{ minutes: 'x' }, { minutes: -1 }, { minutes: NaN }, { times: 'x' }, { times: 0 }, { minutes: 1e999, times: 1 }]) {
     const seen = osrsSeen(now).map((c) => ({ ...c, groups: c.groups.map((g) => ({ ...g, ...bad })) }));
     assert.deepEqual([row(state, seen, now).watch, row(state, seen, now).next], ['', false]);
@@ -362,12 +328,11 @@ test('a drop waiting to be claimed is not something to watch', () => {
 test('a window read before the channel was closed still says today is done', () => {
   const start = T0 - HOUR;
   const first = poll(T0, { rewardGroups: evoInv({ grantCount: 1, currentMinutesWatched: 20, ...window(start) }) });
-  const later = T0 + REWARD_HOLD_MS + MIN; // The tracker's own hold is over, and nothing is asked.
+  const later = T0 + REWARD_HOLD_MS + MIN;
   const next = poll(later, { prev: first });
   assert.equal(next.rewardInv, null);
   assert.equal(row(next, evoSeen(), later).next, false);
   assert.equal(row(next, evoSeen(), later).watch, 'Each badge: done for today, then 20m on 2 more days');
-  // A failed answer changes nothing; a good one replaces it whole; a sign-out forgets it.
   assert.equal(row(poll(later, { prev: first, rewardGroups: null }), evoSeen(), later).next, false);
   const replaced = poll(later, { prev: first, rewardGroups: [] });
   assert.deepEqual([row(replaced, evoSeen(), later).watch, row(replaced, evoSeen(), later).next], ['Each badge: watch 20m on 3 days', true]);
@@ -384,10 +349,8 @@ test('another account signing in forgets the last one\'s progress, with no signe
   assert.equal(shown(update(first, obs(), later)).watch, 'Each badge: done for today, then 20m on 2 more days', 'the same account keeps it');
   const other = update(first, obs({ accountChanged: true }), later);
   assert.deepEqual([other.rewardSeen, shown(other).watch], [null, 'Each badge: watch 20m on 3 days']);
-  // Their own answer in that same poll is theirs, and kept.
   const groups = evoInv({ grantCount: 2, currentMinutesWatched: 0, currentWindow: null });
   assert.equal(shown(update(first, obs({ accountChanged: true, rewardGroups: groups }), later)).watch, 'Each badge: watch 20m on 1 more day');
-  // A failed first poll, or one without a whole owned list, says nothing from the last account's.
   const failed = update(first, { error: { kind: 'network', message: 'x' }, accountChanged: true }, later);
   assert.deepEqual([failed.rewardSeen, failed.rewards.wholeAt, shown(failed).kind], [null, null, 'unknown']);
   const partial = update(first, obs({ accountChanged: true, rewards: { ids: [], complete: false } }), later);
@@ -404,7 +367,6 @@ test('the login is compared by a fingerprint that does not hold it', async () =>
 });
 
 test('"Close <channel> first" while another channel is earning',() => {
-  // Charlie credited on OSRS; Evolutions is Next or OSRS is, by what is owned.
   const channel = { id: '20000012', login: 'charlie', displayName: 'Charlie', live: true, unknown: false, subOnly: false, badges: [], campaigns: [{ id: osrsFx.inventory.id, name: 'OSRS Hardcore Worlds', benefitIds: [], channelOwned: false, rewardCampaign: false, game: 'Old School RuneScape', endAt: osrsFx.inventory.endAt, watchDrops: [{ id: BONES, required: 60, benefitIds: [] }] }] };
   const streams = [{ tabId: 1, login: 'charlie', channel, tab: {}, player: { hasVideo: true, paused: false, currentTime: 10, readyState: 4, muted: false, hidden: false } }];
   const session = (minutes) => [{ login: 'charlie', displayName: 'Charlie', dropId: BONES, minutes, required: 60 }];
@@ -417,10 +379,8 @@ test('"Close <channel> first" while another channel is earning',() => {
   assert.equal(closeFirst(rows(s, evo, now), s), 'Close Charlie first: Twitch counts one channel at a time.');
   assert.equal(closeFirst(rows(s, osrsSeen(), now), s), '', 'it is earning the Next badge');
   assert.equal(closeFirst(rows(s, [], now), s), '', 'nothing is Next');
-  // Evolutions offered on the same channel: whether its minutes rise there too is not known.
   const both = { ...s, streams: s.streams.map((x) => ({ ...x, campaignIds: [...x.campaignIds, EVO.id] })) };
   assert.equal(closeFirst(rows(both, evo, now), both), '');
-  // Not earning, not read, not open here, or no channel named.
   for (const state of [
     { ...s, verdict: { code: 'stalled', since: T0 } }, { ...s, verdict: { code: 'waiting', since: T0 } }, { ...s, verdict: null },
     update(s, { error: { kind: 'network', message: 'x' } }, now), { ...s, streams: [] }, { ...s, session: null }, null, undefined,
@@ -434,7 +394,6 @@ test('two categories, or one badge in two groups: one row, one Next', () => {
   c.rewardGroups.forEach((g, i) => { g.progressCriteria.categories = [{ id: String(i % 2), displayName: `Game ${i % 2}` }]; });
   const r = row(poll(T0), seenOf(item([c]), '1'));
   assert.deepEqual([r.next, r.watch, r.where], [true, 'Each badge: watch 20m on 3 days', 'Also counts in 1 other category.']);
-  // Two groups giving one badge: owned through either one, it leaves nothing open.
   const twice = structuredClone(EVO);
   twice.rewardGroups = twice.rewardGroups.slice(0, 2);
   twice.rewardGroups[1].rewards = structuredClone(twice.rewardGroups[0].rewards);

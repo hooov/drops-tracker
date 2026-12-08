@@ -1,13 +1,9 @@
-// The state tables in states.js must cover every state the tracker can produce, and nothing it
-// cannot. These read tracker.js itself: a cause, channel state, player state or verdict code added
-// there without its entry fails here, instead of showing as a blank label or a missing reload rule.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { STALL_CAUSES, PLAYER_STATES, CHANNEL_STATES, VERDICT_CODES, verdictTone } from '../extension/lib/states.js';
 
 const src = readFileSync(new URL('../extension/lib/tracker.js', import.meta.url), 'utf8');
-/** The body of a top-level function in tracker.js, up to the next top-level declaration. */
 function body(name) {
   const start = src.search(new RegExp(`\\nfunction ${name}\\(|\\nexport function ${name}\\(`));
   assert.ok(start >= 0, `${name} not found in tracker.js`);
@@ -54,14 +50,12 @@ test('every stall message reads as a sentence with the tab named', () => {
 
 test('every verdict code the tracker writes is declared, and none that it never writes', () => {
   const written = literals(src, /code: '(\w+)'/g);
-  // Error kinds map to codes through a table rather than a literal `code:`.
   for (const code of ['signed_out', 'api_changed', 'error']) assert.ok(src.includes(`'${code}'`), code);
   for (const code of ['signed_out', 'api_changed', 'error']) written.add(code);
   assert.deepEqual(sorted(written), Object.keys(VERDICT_CODES).sort());
 });
 
-test('every verdict code has a deliberate colour', () => {
-  // One meaning per colour (2026-11-20): warn is "you should do something", unknown "cannot see".
+test('every verdict code has a deliberate colour (warn is "you should do something", unknown "cannot see")', () => {
   const expected = { starting: 'wait', waiting: 'wait', earning: 'ok', stalled: 'bad', idle: 'idle', signed_out: 'warn', api_changed: 'unknown', error: 'unknown' };
   assert.deepEqual(Object.keys(expected).sort(), Object.keys(VERDICT_CODES).sort());
   for (const [code, tone] of Object.entries(expected)) assert.equal(verdictTone({ code }), tone, code);

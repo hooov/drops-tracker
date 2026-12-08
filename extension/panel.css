@@ -1,6 +1,4 @@
-/* Measured from Twitch's "Drops & More" panel on 2026-11-06. On twitch.tv the variables resolve
-   to Twitch's own tokens, so the panel follows its theme; the fallbacks are its dark values for
-   the toolbar popup, which runs outside the page. */
+/* NOTE: measured from Twitch's "Drops & More" panel; fallbacks are its dark values for the toolbar popup, seen 2026-11-06 */
 :root, :host {
   --dt-bg: var(--color-background-base, #18181b);
   --dt-section: var(--color-background-alt, #26262c);
@@ -20,7 +18,6 @@
   --dt-bad-text: var(--color-text-error, #ff8280);
   --dt-warn: var(--color-fill-warn, #ffb31a);
   --dt-idle: var(--color-opac-gl-2, rgba(173, 173, 184, 0.35));
-  /* Checking (blue, so purple is only a reward to claim) and cannot-see (grey, drawn dashed). */
   --dt-wait: #4f8ff7;
   --dt-unknown: rgba(173, 173, 184, 0.85);
   --dt-font: var(--font-base, Inter, Roobert, "Helvetica Neue", Helvetica, Arial, sans-serif);
@@ -58,17 +55,14 @@ p, h1 { margin: 0; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .label { margin-bottom: 8px; }
 
-/* Tabs, following Inventory / All Campaigns on Twitch's Drops page: 14px, link colour when active. */
 .tabs { display: flex; gap: 16px; padding: 0 2px; margin-bottom: 8px; border-bottom: 1px solid var(--dt-border); }
 .tab { display: inline-flex; align-items: center; gap: 6px; height: 31px; padding: 0; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--dt-text); font-size: 14px; }
 .tab:hover { color: var(--dt-link); }
 .tab[aria-selected="true"] { color: var(--dt-link); border-bottom-color: var(--dt-link); }
-/* The warning must still show while the list is open. */
 .tab-dot { display: none; width: 8px; height: 8px; border-radius: 50%; }
 .tab[data-tone="bad"] .tab-dot { display: block; background: var(--dt-bad); }
 .tab[data-tone="warn"] .tab-dot { display: block; background: var(--dt-warn); }
 
-/* Debug */
 .debug-actions { margin-top: 0; }
 #debug-rows { margin-top: 8px; }
 .debug-row { display: flex; justify-content: space-between; gap: 12px; }
@@ -76,19 +70,17 @@ p, h1 { margin: 0; }
 .debug-value { min-width: 0; color: var(--dt-text); text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .debug-streams-label { margin: 8px 0 4px; }
 
-/* Minute log */
 #log-rows { margin-top: 8px; }
 .log-row + .log-row { margin-top: 8px; }
 .log-note { margin-top: 8px; }
 button.link { padding: 0; }
 
-/* Badges */
 #view-badges .card { padding-bottom: 8px; }
 #view-badges .card:has(.bar) { padding-bottom: 12px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .round.refresh-sm { width: 24px; height: 24px; }
 .round.refresh-sm svg { width: 15px; height: 15px; }
-/* Both badge lists scroll independently so neither stretches the panel (hovjsyy, 2026-12-01). */
+/* NOTE: both badge lists scroll independently so neither stretches the panel, seen 2026-12-01 */
 #unearned-list { max-height: max(108px, min(156px, calc((var(--dt-avail, 600px) - 260px) / 2))); margin-top: 6px; }
 #unearned-list .dir-row summary { align-items: flex-start; gap: 6px; padding: 4px 2px; }
 #unearned-list .art { width: 32px; height: 32px; margin-left: 0; }
@@ -118,8 +110,6 @@ button.link { padding: 0; }
 .badge-line + .badge-line { margin-top: 3px; }
 .mini-badge { flex: none; width: 18px; height: 18px; object-fit: contain; }
 .sub-card .open { flex: none; align-self: flex-start; }
-/* Time left, as Twitch's Sub Drops card shows it: a pill top right on both watch and sub badges.
-   Coloured by how soon it ends (badges.js urgency), in light tints with dark text. */
 .left-pill { flex: none; align-self: flex-start; margin-left: auto; padding: 1px 6px; border-radius: 4px; background: #b8f0cf; color: #0e0e10; font-size: 11px; font-weight: 700; line-height: 16px; font-variant-numeric: tabular-nums; }
 .left-pill.near { background: #ffe0a3; }
 .left-pill.soon { background: #ffbdbc; }
@@ -128,7 +118,6 @@ button.link { padding: 0; }
 .sub-card .pool { display: flex; gap: 4px; margin-top: 3px; }
 .sub-card .pool img { width: 18px; height: 18px; }
 
-/* All Drops */
 .dir-head { display: flex; align-items: center; gap: 4px; }
 .search {
   flex: 1;
@@ -146,8 +135,7 @@ button.link { padding: 0; }
 .search:focus { box-shadow: inset 0 0 0 2px var(--dt-brand); }
 .search::placeholder { color: var(--dt-sub); }
 #dir-status, #dir-error { margin-top: 8px; }
-/* 100+ campaigns cannot fit, so this one list scrolls. The panel around it never does:
-   --dt-avail is the room above the chip, and 206px is everything else in this view (203px measured). */
+/* NOTE: 206px is everything else in this view (203px measured); --dt-avail is the room above the chip, seen 2026-11-07 */
 .dir-list {
   max-height: max(120px, min(440px, calc(var(--dt-avail, 600px) - 206px)));
   margin: 8px -4px 0 0;
@@ -170,7 +158,6 @@ button.link { padding: 0; }
 .dir-empty { padding: 8px 2px; }
 .round:disabled, .round[aria-disabled="true"] { opacity: 0.5; cursor: default; background: none; }
 
-/* Status */
 .status { --tone: var(--dt-idle); }
 .status[data-tone="ok"] { --tone: var(--dt-ok); }
 .status[data-tone="bad"] { --tone: var(--dt-bad); }
@@ -185,12 +172,10 @@ button.link { padding: 0; }
 .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--tone); }
 .detail { margin-top: 4px; }
 
-/* Drawn on a canvas by panel.js in screen pixels; colours read from these tokens. */
 .timeline { height: 8px; margin-top: 8px; }
 .timeline canvas { display: block; }
 #rate { margin-top: 4px; }
 
-/* Drop cards */
 .card { padding: 8px 8px 12px; background: var(--dt-card); border-radius: 4px; }
 .card + .card { margin-top: 8px; }
 .card-top { display: flex; gap: 8px; }
@@ -198,21 +183,16 @@ button.link { padding: 0; }
 .art { flex: none; width: 40px; height: 40px; }
 .bar { height: 8px; margin-top: 12px; border-radius: 6px; background: var(--dt-track); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--dt-brand); }
-/* My Drops: the bar with its minutes beside it. */
 .bar-row { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
 .bar-row .bar { flex: 1; margin-top: 0; }
 .bar-min { flex: none; font-variant-numeric: tabular-nums; }
-/* A drop done for today: a timer to the next day in the minutes' place. Neutral, not a tone colour:
-   grey is "nothing to do" and purple only a claim (states.js). */
 .timer-pill { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--dt-btn); color: var(--dt-text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .timer-pill .clock { flex: none; }
 
-/* Rows */
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
 .row + .row { margin-top: 4px; }
 .row-text { flex: 1; min-width: 0; }
 
-/* Controls, matching Twitch's icon and secondary buttons */
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
 .round {
   flex: none;
@@ -247,7 +227,6 @@ summary::-webkit-details-marker { display: none; }
 .chevron { flex: none; transition: transform 0.1s ease; }
 details[open] .chevron { transform: rotate(90deg); }
 #unclaimed { margin-top: 8px; }
-/* "Ready to claim" with the same purple count as the chip. */
 .claim-head { display: inline-flex; align-items: center; gap: 8px; }
 .count {
   min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
@@ -255,13 +234,10 @@ details[open] .chevron { transform: rotate(90deg); }
   font-size: 12px; font-weight: 700; line-height: 18px; text-align: center;
 }
 
-/* Settings. The toggle is Twitch's: 36x20, 2px outline, knob and outline purple when on. */
 .setting { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
 .setting > label:not([aria-hidden]) { cursor: pointer; }
 .setting-hint { margin-top: 2px; padding-right: 44px; }
-/* A second switch sharing a box (Badge alerts under Claim reminders). */
 .next-setting { margin-top: 8px; }
-/* Advanced: Developer mode set apart from the settings everyone uses, without a box of its own. */
 .group-label { margin: 12px 2px 4px; }
 .section.plain { background: none; border-color: transparent; padding-top: 0; }
 .every { margin-top: 8px; }
