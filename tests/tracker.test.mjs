@@ -352,7 +352,7 @@ test('a claim waiting is not blamed when the next drop already has minutes (they
 });
 
 test('rate counts minutes added, not polls with a gain, and calls half speed slow', () => {
-  // NOTE: +1 every other minute, seen on a real session 2026-11-06
+  // NOTE: +1 every other minute on a real session, seen 2026-11-06
   const half = Array.from({ length: 21 }, (_, i) => 195 + Math.floor(i / 2));
   const s = run(half, (i) => [stream(1, alpha, 100 + i * 60)]);
   assert.equal(s.verdict.code, 'earning');
@@ -592,7 +592,7 @@ test('strip: entries saved before minute counts existed are drawn as before', ()
   assert.deepEqual(timelineCells(tl([0, 1], [1, 1]), 2), ['miss', 'gain']);
 });
 
-test('strip agrees with the count under it when credit lags (27 watched minutes, six found empty and made up by a double the minute after)', () => {
+test('strip agrees with the count under it when credit lags (six empty minutes made up by doubles)', () => {
   const rows = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (let i = 0; i < 27; i++) rows.push(i % 4 === 1 && i < 24 ? [0, 1, 0] : i % 4 === 2 && i < 24 ? [1, 1, 2] : [1, 1, 1]);
   const timeline = tl(...rows);

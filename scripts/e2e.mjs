@@ -15,7 +15,7 @@ const fx = loadFixture(root, 'gql-2026-11-06.json');
 const BROWSER = process.env.E2E_BROWSER || 'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe';
 const profile = mkdtempSync(join(tmpdir(), 'drops-e2e-'));
 const step = (msg) => console.log(`ok - ${msg}`);
-// NOTE: never waitForFunction with an async predicate, its Promise is truthy so the wait passes at once (measured 2026-11-19, CONTRIBUTING.md)
+// NOTE: an async predicate in waitForFunction passes at once, see CONTRIBUTING.md "An e2e wait that passes at once"; seen 2026-11-19
 async function until(page, fn, arg, { timeout = 30000, every = 100 } = {}) {
   const end = Date.now() + timeout;
   for (;;) {
@@ -129,6 +129,7 @@ try {
   assert.equal(await popup.isChecked('#badge-alerts'), true);
   await popup.click('.toggle:has(#badge-alerts)');
   await savedBadgeAlerts(false);
+  // NOTE: from here both helpers are switched off so the steps below control when they act; seen 2026-11-09
   await popup.evaluate(() => chrome.storage.local.set({ settings: { autoRefresh: false, autoRefreshMinutes: 5, autoReload: false, devMode: true, claimReminders: true } }));
   await popup.waitForFunction(() => !document.getElementById('auto-reload').checked);
   await popup.click('#tab-mine');
@@ -220,9 +221,10 @@ try {
   await shot('1b-checking');
   step('injection reads real video state from both tabs; first poll says Checking');
 
-  // NOTE: the page asks for a check itself, within the worker's 10-second spacing (audit, 2026-11-22)
   const tabLogins = () => popup.evaluate(async () => ((await chrome.storage.local.get('state')).state.streams || []).map((t) => t.login));
+  // NOTE: the minute's alarm is cleared so only the page's own request can trigger a check; seen 2026-11-22
   await sw.evaluate(() => chrome.alarms.clear('poll'));
+  // NOTE: the page asks for a check itself, within the worker's 10-second spacing; seen 2026-11-22
   await bravo.evaluate(() => history.pushState({}, '', '/charlie'));
   await until(popup, async () => ((await chrome.storage.local.get('state')).state.streams || []).some((t) => t.login === 'charlie'), undefined, { timeout: 25000 });
   await bravo.evaluate(() => history.pushState({}, '', '/bravo'));
@@ -611,10 +613,11 @@ try {
   await popup.click('#tab-mine');
   step('auto-refresh: off when switched off, reloads the Drops page on the chosen interval, never a stream tab');
 
-  // NOTE: bodies are the real ones captured on 2026-11-06; the rewards field fails on about half of real calls
+  // NOTE: bodies are the real ones captured; seen 2026-11-06
   const STALE = { errors: [{ message: 'PersistedQueryNotFound', extensions: { code: 'PERSISTED_QUERY_NOT_FOUND' } }] };
   const earningNow = async () => { await advance(1, 1); return poll(); };
 
+  // NOTE: the rewards field fails on about half of real calls and must change nothing; seen 2026-11-07
   await sw.evaluate(() => {
     self.__transform = (answer, ops) => answer.map((a, i) => {
       if (ops[i].operationName !== 'Inventory') return a;
@@ -733,6 +736,7 @@ try {
   await popup.waitForFunction(() => document.getElementById('verdict').dataset.tone === 'idle');
   assert.equal(await popup.textContent('#verdict-title'), 'Already earned on AlphaTV');
   assert.equal(await popup.textContent('#verdict-detail'), doneMsg);
+  // NOTE: the hang steps left the credited tab's player frozen, which a row says first, so it plays here; seen 2026-11-23
   const doneRow = () => popup.$eval('#streams .row', (r) => ({ text: r.textContent, buttons: r.querySelectorAll('button').length }));
   const creditedDone = (message, opens) => popup.evaluate(async ([m, o]) => {
     const { state } = await chrome.storage.local.get('state');
@@ -900,6 +904,7 @@ try {
   await alpha.evaluate(() => document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').click());
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-panel')?.style.visibility === '');
   await alpha.click('#drops-tracker-panel #tab-mine');
+  // NOTE: set after opening, because opening the panel can start a poll, which would rebuild the list; seen 2026-11-19
   await popup.evaluate(async () => {
     const { state } = await chrome.storage.local.get('state');
     const campaignId = state.streams.find((t) => t.login === 'alphatv').campaignIds[0];
@@ -1179,6 +1184,7 @@ try {
   await alpha.waitForFunction(() => document.getElementById('drops-tracker-chip'));
   step('auto-reload: off when switched off, reloads only the hung tab, 10 minutes apart, stops at 3, reports recovery');
 
+  // NOTE: Bravo was paused at step 4; the log is checked with both playing; seen 2026-11-09
   await bravo.evaluate(() => document.querySelector('video').play());
   await bravo.waitForFunction(() => !document.querySelector('video').paused);
   await alpha.bringToFront();
@@ -1354,7 +1360,6 @@ try {
   const pageSubs = await popup.evaluate(async () => (await chrome.storage.local.get('seenSubBadges')).seenSubBadges.filter((b) => b.campaignId === 'e2e-gta'));
   assert.deepEqual(pageSubs.map((b) => [b.id, b.name, b.subs, b.art.length]), [['e2e-sub1', 'GTA Sub 1 Badge', 1, 3], ['e2e-sub2', 'GTA Sub 2 Badge', 2, 3]]);
   assert.equal(JSON.stringify(pageSubs).includes('IN_PROGRESS'), false, 'no progress kept with the badges');
-  // NOTE: Riot's sub drop is another owner's, so it is left out of the global sub badges; seen 2026-11-29
   const subNow = await popup.evaluate(() => Date.now());
   const subIn = (d) => new Date(subNow + d * 86400000).toISOString();
   const subCampaign = (id, name, game, owner, end, drops) => ({
@@ -1368,6 +1373,7 @@ try {
     subCampaign('e2e-osrs', 'OSRS Hardcore Worlds', 'Old School RuneScape', 'Twitch Gaming', 1.5, [['e2e-plush', 1]]),
     subCampaign('e2e-osrs-watch', 'OSRS Hardcore Worlds', 'Old School RuneScape', 'Twitch Gaming', 1.5, [['e2e-bones', 0, 60]]),
     subCampaign('e2e-doom', 'DOOM: The Dark Ages Badge', 'DOOM: The Dark Ages', 'Twitch Gaming', 12, [['e2e-doom1', 1]]),
+    // NOTE: Riot's sub drop is another owner's, so it is left out of the global sub badges; seen 2026-11-29
     subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
     subCampaign('e2e-horde', 'Horde and Alliance Badges', 'World of Warcraft', 'Twitch Gaming', 2, [['e2e-horde1', 1]]),
   ] }, rewardCampaignsAvailableToUser: [] } };
@@ -1540,6 +1546,7 @@ try {
   await popup.waitForFunction(() => /^Sitewide list updated \d+s ago$/.test(document.getElementById('unearned-status').textContent), null, { timeout: 15000 });
   assert.equal(campaignPageLoads, beforeBadges + 1, 'opening Badges when stale auto-loads once');
   await popup.screenshot({ path: join(out, '29-badges-sitewide-unseen.png') });
+  // WARNING: 6 minutes passes RESOLVE_GAP_MS (5m, extension/background.js) while the directory (30m) stays fresh, seen 2026-12-01
   await advance(6, 0);
   await popup.evaluate(async () => {
     const { directory } = await chrome.storage.local.get('directory');

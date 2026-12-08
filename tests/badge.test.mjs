@@ -241,6 +241,7 @@ test('timer badge with no minutes and too little time left: the headline says it
   assert.match(late.verdict.message, /Echo's badge has a watch timer/);
   assert.match(late.verdict.message, /needs 3h and its campaign ends in 1h 10m, so it cannot finish/);
   assert.match(late.verdict.message, /You may already have earned it; if not/);
+  // NOTE: the bundle's badge turned out to be already claimed (Twitch's inventory), so "may already have earned it" stays first, seen 2026-11-15
   const roomy = run(600);
   assert.match(roomy.verdict.message, /already have earned it/);
   assert.doesNotMatch(roomy.verdict.message, /cannot finish/);

@@ -27,13 +27,16 @@ function files(dir) {
   });
 }
 
+// NOTE: a fixed 1980-01-01 date keeps the same source producing the same bytes, seen 2026-11-08
 const DOS_TIME = 0;
 const DOS_DATE = (0 << 9) | (1 << 5) | 1;
 
+// NOTE: no ZIP64, so the writer cannot hold 65535 files or 4 GB, which is plenty for this package, seen 2026-11-08
 const locals = [];
 const centrals = [];
 let offset = 0;
 for (const full of files(ext)) {
+  // WARNING: manifest.json must be at the ZIP root, so zip the contents of extension/, not the folder, seen 2026-11-08
   const name = Buffer.from(relative(ext, full).split(sep).join('/'));
   const data = readFileSync(full);
   const packed = deflateRawSync(data, { level: 9 });

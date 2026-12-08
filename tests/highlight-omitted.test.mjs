@@ -15,6 +15,7 @@ const ECHO_ID = '20000011';
 const START = Date.parse('2026-11-22T17:30:00Z');
 const json = (body) => ({ status: 200, ok: true, json: async () => body });
 
+// NOTE: BONES_REWARD matching the ID in the owned list is assumed, not captured; the owned and gone rows depend on it, seen 2026-11-22
 const BONES_REWARD = 'daa5f04b-e34f-11f1-976b-0a58a9feac02';
 
 // NOTE: "Echo Crate" (120 minutes) is a made-up campaign for echo_247, shaped from the captured answers so a second tab can earn, not captured, seen 2026-11-22
@@ -143,9 +144,9 @@ test('RuneScape Bones flat: a stall, not "Sub drops only"', async () => {
   assert.equal(v.chip.tone, 'bad');
 });
 
-test('RuneScape Bones earned: done, never a stall (the widened gate must not turn a finished drop into a false stall)', async () => {
+test('RuneScape Bones earned: done, never a false stall', async () => {
   const toSixty = steps(4, (i) => ({ minutes: 57 + i }));
-  // NOTE: leaving Inventory at 60 of 60, or claimed straight from in progress with no claim step seen, is likely earned: one notice, since a BADGE reward has no claim step; not captured, seen 2026-11-22
+  // NOTE: leaving Inventory at 60 of 60, or claimed straight from in progress with no claim step seen, is likely earned: one notice, since a BADGE reward has no claim step; not captured; not while the session at 60 still lists it, seen 2026-11-22
   for (const [name, after, notice] of [
     ['claimed, still listed', { minutes: 60, claimed: true }, ['earned']],
     ['gone from Inventory, reward earned', { minutes: 60, gone: true }, ['earned']],

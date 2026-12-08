@@ -17,6 +17,7 @@ const listed = JSON.parse(readFileSync(new URL('./fixtures/channel-campaigns-202
 const DVD = '2283245e-d15c-11f1-8cdd-0a58a9feac02';
 const ULTIMATE = 'c7e4cd08-d18f-11f1-a716-0a58a9feac02';
 const IGUANA = '8aada31e-d18c-11f1-a5bd-0a58a9feac02';
+// NOTE: WINDOW_END is the sixth day's window as stored in the capture, seen 2026-11-23
 const WINDOW_END = 1795554461000;
 const FINISHED = 'Campaign finished';
 const DETAIL = `You have earned every watch reward in ${GTA.name}.`;
@@ -41,6 +42,7 @@ const otherGame = (minutes) => ({
   timeBasedDrops: [{ id: 'other-drop', name: 'Other Drop', requiredMinutesWatched: 60, startAt: '2026-11-20T00:00:00Z', endAt: '2026-12-11T00:00:00Z', benefitEdges: [{ benefit: { id: 'other-benefit', name: 'Other Drop' } }], self: { currentMinutesWatched: minutes, isClaimed: false, hasPreconditionsMet: true, dropInstanceID: null } }],
 });
 
+// NOTE: other = 42 is another game's drop, part done and not being watched, as in the capture (42 of 60), seen 2026-11-23
 function twitchAt({ dvd, total, owned = false, other = 42, grants = 5, live = true, invFails = false, echoEarns = false, pad = false, extra = false, sessionDrop = DVD, dismissed = false, echoLive = true, echoSession = null }) {
   const inv = structuredClone(invFx);
   const list = inv.data.currentUser.inventory.viewerRewardDropCampaignsInProgress;
@@ -160,7 +162,7 @@ test('proof that arrives late still says it, once', async () => {
   assert.equal(earned(polls).length, 1);
 });
 
-test('a claimed flag (stale, say another account\'s) while the reward inventory still counts it is not finished: rising minutes win', async () => {
+test('a stale claimed flag (another account\'s) loses to rising minutes: not finished', async () => {
   const polls = await run(CAPTURED.slice(0, 3).map((p) => ({ ...p, owned: true, claimed: CLAIMED })));
   assert.ok(polls.every((p) => p.s.streams[1].channelState === 'reward'));
   assert.deepEqual(earned(polls), []);

@@ -1,12 +1,13 @@
 import { STALL_CAUSES } from './states.js';
 
 export const INTERVALS = [1, 5, 10, 30];
-// NOTE: both helpers default on for the store release; badgeAlerts defaults off, and its Badges tab note shows either way. seen 2026-11-19
+// NOTE: badgeAlerts is off by default; its Badges tab note shows either way. seen 2026-11-19
 export const DEFAULTS = { autoRefresh: true, autoRefreshMinutes: 5, autoReload: true, devMode: false, claimReminders: true, badgeAlerts: false };
 export const DROPS_PAGES = ['https://www.twitch.tv/drops/*'];
 // NOTE: the alarm can fire slightly early; do not slip a whole minute over that. seen 2026-11-07
 const JITTER_MS = 5000;
 
+// WARNING: a saved choice wins, so turning a default-on setting off sticks; a non-boolean falls back to the default, not to off, seen 2026-11-09
 const bool = (v, d) => (typeof v === 'boolean' ? v : d);
 
 export function normalize(raw) {

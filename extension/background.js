@@ -112,7 +112,6 @@ async function readStreams() {
   }));
 }
 
-// NOTE: self-repair for rotated hashes: only the request body is requested (no token) and only the operations in PINNED are kept, seen 2026-11-07
 let hashWrites = Promise.resolve();
 function updateHashes(change) {
   hashWrites = hashWrites.then(async () => {
@@ -131,6 +130,7 @@ function saveWorkingHashes(working) {
 }
 
 const PAGE_OPS_FLUSH_MS = 5000;
+// NOTE: bound: pendingOps holds one entry per operation name, capped like the stored map, seen 2026-11-19
 const pendingOps = new Map();
 let pageOpsTimer = null;
 function notePageOps(body, tabId) {
@@ -139,6 +139,7 @@ function notePageOps(body, tabId) {
   for (const o of ops) if (pendingOps.size < MAX_PAGE_OPS || pendingOps.has(o.op)) pendingOps.set(o.op, { ...o, tabId });
   pageOpsTimer ??= setTimeout(() => {
     pageOpsTimer = null;
+    // NOTE: chained so two flushes never read and write the map over each other, seen 2026-11-19
     pageOpsWrites = pageOpsWrites.then(flushPageOps);
   }, PAGE_OPS_FLUSH_MS);
 }
@@ -160,6 +161,7 @@ async function flushPageOps() {
   }
 }
 
+// NOTE: self-repair for rotated hashes: only the request body is requested (no token) and only the operations in PINNED are kept, seen 2026-11-07
 chrome.webRequest.onBeforeRequest.addListener((details) => {
   if (!/^https:\/\/(www|m)\.twitch\.tv$/.test(details.initiator ?? '')) return;
   const chunks = details.requestBody?.raw;
@@ -243,6 +245,7 @@ function rememberBadges(obs, now) {
     const { seenBadges } = await chrome.storage.local.get('seenBadges');
     const next = mergeSeenBadges(seenBadges, obs.seenBadges, now);
     const same = Array.isArray(seenBadges) && next.length === seenBadges.length && next.every((c, i) => c === seenBadges[i]);
+    // NOTE: bound: MAX_SEEN_BADGES, each dropped when its campaign ends (mergeSeenBadges), seen 2026-12-01
     if (!same && (next.length || seenBadges !== undefined)) await chrome.storage.local.set({ seenBadges: next });
   }).catch(() => {});
   return badgeWrites;
@@ -265,7 +268,7 @@ function notify(ev) {
   });
 }
 
-// NOTE: only ever the Drops pages: reloading a stream tab would interrupt the watching that earns the drop, seen 2026-11-07
+// WARNING: only ever the Drops pages: reloading a stream tab would interrupt the watching that earns the drop, seen 2026-11-07
 async function refreshDropsPages(now) {
   const { settings, lastDropsRefreshAt } = await chrome.storage.local.get(['settings', 'lastDropsRefreshAt']);
   const { due, nextLastAt } = refreshDue(normalize(settings), lastDropsRefreshAt ?? null, now);
@@ -326,7 +329,7 @@ async function acceptCapture(item) {
   }
   await chrome.storage.local.set({ directory: next });
   captured?.(next);
-  // NOTE: resolution runs after saving the directory so slow GQL lookups never hold the background tab open or trip LOAD_TIMEOUT_MS, seen 2026-11-29
+  // WARNING: resolution runs after saving the directory so slow GQL lookups never hold the background tab open or trip LOAD_TIMEOUT_MS, seen 2026-11-29
   if (!next.error) resolveGlobalBadgesLater(next, now);
   return next;
 }
@@ -389,7 +392,7 @@ async function pollOnce() {
   const { state: prev } = await chrome.storage.local.get('state');
   const now = Date.now();
   const obs = await observe(prev).catch(() => ({ error: { kind: 'bad_response', message: 'Unexpected data from Twitch' } }));
-  // NOTE: a throw here would freeze the badge on its last good news, so it must become a verdict, seen 2026-11-07
+  // WARNING: a throw here would freeze the badge on its last good news, so it must become a verdict, seen 2026-11-07
   let next;
   try {
     next = update(prev, obs, now);
@@ -402,10 +405,11 @@ async function pollOnce() {
   await recordMinute(prev, obs, next, now).catch(() => {});
   await rememberBadges(obs, now).catch(() => {});
   const forget = obs.accountChanged || (next.verdict.code === 'signed_out' && prev?.verdict?.code !== 'signed_out');
+  // WARNING: after saving the state: a worker stopped in between sees the account change again and clears again, seen 2026-11-24
   await rememberSubs(obs.seenSubBadges, null, forget).catch(() => {});
   const prefs = normalize((await chrome.storage.local.get('settings')).settings);
   await paintBadge(next, prefs);
-  // NOTE: before anything slow: saving above has already marked these as sent, seen 2026-11-07
+  // WARNING: before anything slow: saving above has already marked these as sent, seen 2026-11-07
   evs.filter((e) => notifiable(e, prefs)).forEach(notify);
   await paintWarnings(prev?.notifiedWarning, warning(next, now));
   await refreshDropsPages(now).catch(() => {});
@@ -471,6 +475,7 @@ function acceptDayRewards(item) {
   if (!parsed?.length && !claims?.listed.length) return Promise.resolve(false);
   dayRewardWrites = dayRewardWrites.then(async () => {
     const stored = await chrome.storage.local.get(['dayRewards', 'claimedGroups']);
+    // NOTE: bound: MAX_DAY_GROUPS and MAX_CLAIMED_GROUPS, enforced by the merges, seen 2026-11-23
     await chrome.storage.local.set({
       ...(parsed?.length ? { dayRewards: mergeDayRewards(stored.dayRewards, parsed, Date.now()) } : {}),
       ...(claims?.listed.length ? { claimedGroups: mergeClaimedGroups(stored.claimedGroups, claims, Date.now()) } : {}),
@@ -486,6 +491,7 @@ function rememberSubs(fresh, claims, forget) {
     const seen = mergeSubBadges(stored.seenSubBadges, fresh, now);
     const was = Array.isArray(stored.seenSubBadges) ? stored.seenSubBadges : null;
     const out = {};
+    // NOTE: bound: MAX_SEEN_SUBS (mergeSubBadges) and MAX_CLAIMED_GROUPS (mergeClaimedGroups), seen 2026-11-29
     if (!(was && seen.length === was.length && seen.every((x, i) => x === was[i])) && (seen.length || was)) out.seenSubBadges = seen;
     if (claims?.listed.length) out.subClaimed = mergeClaimedGroups(forget ? [] : stored.subClaimed, claims, now);
     if (Object.keys(out).length) await chrome.storage.local.set(out);

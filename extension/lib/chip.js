@@ -45,6 +45,7 @@ export function channelDrops(state, login, { pending = false } = {}) {
   const here = login ? streams.find((s) => s.login === login) : null;
   // NOTE: a failed lookup says nothing about what this channel can earn, so it must not hide progress, seen 2026-11-07
   if (here?.channelState === 'unknown') return everything;
+  // WARNING: opt-in (pending): the chip's percentage needs a drop with minutes; pending, resting and not-yet drops are not progress, seen 2026-11-19
   const unseen = pending && here ? (state.pending || []).filter((d) => here.campaignIds.includes(d.campaignId)) : [];
   const restOn = (list) => (pending ? (state.resting || []).filter((d) => list.some((s) => s.campaignIds.includes(d.campaignId))) : []);
   const resting = here ? restOn([here]) : [];

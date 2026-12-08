@@ -138,6 +138,7 @@ test('the same evening: the chip ring and the toolbar badge show the badge\'s pe
   assert.equal(s.creditedCampaign, BADGE);
 });
 
+// NOTE: with today's reward drop done and only its running total rising the minutes count for nothing until the next window; first asserted "not wasted", corrected against all-views.test.mjs, seen 2026-11-19
 test('today\'s reward drop earned and only its running total rising: wasted, naming the reward', async () => {
   let s;
   for (let i = 0; i < 4; i++) s = await eveningPoll(s, i, { badge: 72, total: 319 + i });

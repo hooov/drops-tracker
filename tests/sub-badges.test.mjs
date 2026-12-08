@@ -294,7 +294,7 @@ test('timeLeft: Twitch\'s pill, days rounded up, then hours, then minutes; nothi
   assert.equal(timeLeft(NaN, end), '', 'never "NaND"');
 });
 
-test('urgency: the pill\'s colour, red under a day, amber under three, green after (hovjsyy, 2026-11-30)', () => {
+test('urgency: the pill\'s colour, red under a day, amber under three, green after (2026-11-30)', () => {
   const end = Date.parse('2026-11-30T23:59:59.999Z');
   const day = 86400000;
   assert.equal(urgency(end, end - 1), 'soon');

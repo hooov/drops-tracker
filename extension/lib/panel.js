@@ -422,6 +422,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   let claimedGroups = [];
   let seenSubs = [];
   let subClaimed = [];
+  // NOTE: bound: the rows drawn (renderUnearned), seen 2026-11-24
   const openUnearned = new Set();
   const keepBadges = (seen, claimed) => {
     seenBadges = Array.isArray(seen) ? seen : [];
@@ -598,7 +599,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     $('tab-mine').dataset.tone = toneOf(v);
     const [title, detail] = verdictText(state, now, channelLogin?.() ?? null);
     $('verdict-title').textContent = title;
-    // NOTE: rebuilt only on a change; a link replaced every second loses clicks, seen 2026-11-23
+    // WARNING: rebuilt only on a change; a link replaced every second loses clicks, seen 2026-11-23
     const box = $('verdict-detail');
     const toInventory = v.code === 'idle' && v.dropLeft === true;
     const sig = `${toInventory ? 'inventory ' : ''}${detail}`;
@@ -692,7 +693,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     const list = $('unearned-list');
     list.hidden = !rows.length;
     for (const id of openUnearned) if (!rows.some((r) => r.id === id)) openUnearned.delete(id);
-    // NOTE: minutes rising redraw this every minute, which must not throw the keyboard out of the list, seen 2026-11-24
+    // WARNING: minutes rising redraw this every minute, which must not throw the keyboard out of the list, seen 2026-11-24
     const held = list.getRootNode().activeElement;
     const heldRow = list.contains(held) ? held.closest('.dir-row') : null;
     const heldPart = held?.tagName === 'A' ? 'a' : 'summary';

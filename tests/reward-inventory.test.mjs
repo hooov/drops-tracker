@@ -1,4 +1,4 @@
-// NOTE: ViewerRewardDropInventory is the only source of a reward drop's 24-hour window; on 2026-11-18 the tracker saw about 15 of the 250 minutes Twitch counted and called a hang, answer captured 2026-11-19
+// NOTE: ViewerRewardDropInventory is the only source of a reward drop's 24-hour window; on 2026-11-18 the tracker saw about 15 of the 250 minutes Twitch counted and called a hang, answer captured 2026-11-19, seen 2026-11-19
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

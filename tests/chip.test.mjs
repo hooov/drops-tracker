@@ -105,6 +105,7 @@ test('a waiting claim is counted while not earning too, with the percentage', ()
 });
 
 test('the label still falls back to the ring when the row has no room', () => {
+  // NOTE: a 324px row with 307px used, as measured in the default 340px chat, seen 2026-11-07
   assert.equal(shouldCompact(324, 307, 32, '82%'), true);
   assert.equal(shouldCompact(500, 307, 32, '82%'), false);
 });
@@ -126,6 +127,7 @@ test('no state yet is neutral, not an error', () => {
 });
 
 test('compact decision: real row widths, stable whichever size the chip is at', () => {
+  // NOTE: measured on Twitch's chat row: points group 173, settings 48, send button with margin 64, seen 2026-11-07
   const others = 173 + 48 + 64;
   const full = fullWidth('82%');
   const ring = 32;
