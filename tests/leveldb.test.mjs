@@ -5,6 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readDb, snappy, crc32c, Unreadable } from '../scripts/leveldb.mjs';
 
+// NOTE: the fixture files were written by a real browser (scripts/make-storage-fixture.mjs), so the reader is checked against Chromium's own files, seen 2026-11-23
 const dir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'extension-storage');
 const files = () => Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f))]));
 const nameOf = (fs, end) => Object.keys(fs).find((f) => f.endsWith(end));

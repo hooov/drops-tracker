@@ -5,7 +5,7 @@ import { fetchSnapshot } from '../extension/lib/twitch.js';
 
 const NOW = Date.parse('2026-11-20T18:00:00Z');
 const json = (b) => ({ status: 200, ok: true, json: async () => b });
-// NOTE: GTAVI's groups name the category they earn in, captured 2026-11-19
+// NOTE: GTAVI's groups name the category they earn in, captured 2026-11-19, seen 2026-11-19
 const GTA = '1867279146';
 const PLACE = { channels: null, categories: [{ id: GTA, displayName: 'Grand Theft Auto VI' }] };
 const group = (over = {}) => {
@@ -85,7 +85,7 @@ test('already in the highlight answer: kept once, from there', async () => {
 });
 
 test('a dismissed badge keeps the badge path', async () => {
-  // NOTE: a badge's groups name the channel, not a category, captured 2026-11-19
+  // NOTE: a badge's groups name the channel, not a category, captured 2026-11-19, seen 2026-11-19
   const c = await channel(listed([camp({ brandName: 'CREATOR_LED_BADGE_CAMPAIGN', rewardGroups: [group({ progressCriteria: { requirementType: 'WATCH', requirements: { minutesWatched: 180 }, channels: [{ id: '1' }], categories: [] } })] })]));
   assert.deepEqual(c.campaigns.map((x) => [x.id, x.channelOwned]), [['c1', true]]);
   assert.equal(c.badges.length, 1);

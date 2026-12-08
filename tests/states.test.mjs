@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { STALL_CAUSES, PLAYER_STATES, CHANNEL_STATES, VERDICT_CODES, verdictTone } from '../extension/lib/states.js';
 
+// WARNING: these tests parse tracker.js source text, so a new cause, state or verdict code there without its entry fails here, seen 2026-11-09
 const src = readFileSync(new URL('../extension/lib/tracker.js', import.meta.url), 'utf8');
 function body(name) {
   const start = src.search(new RegExp(`\\nfunction ${name}\\(|\\nexport function ${name}\\(`));

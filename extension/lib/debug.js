@@ -91,6 +91,8 @@ export function debugBundle({ state, settings, hashes, autoReload, directory, mi
     state: picked,
     hashes: { working: hashes?.working ?? {}, learned: hashes?.learned ?? {} },
     autoReload: autoReload ?? null,
+    // NOTE: nothing identifying: the directory list is public and long, so only how it stands; pageOps keeps operation names, hashes and variable types only;
+    // dayRewards is campaign data, nobody's progress, seen 2026-11-22
     directory: directory ? { at: directory.at ?? null, triedAt: directory.triedAt ?? null, error: directory.error ?? null, campaigns: directory.campaigns?.length ?? 0 } : null,
     minuteLog: Array.isArray(minuteLog) ? minuteLog : [],
     pageOps: pageOps && typeof pageOps === 'object' ? pageOps : {},

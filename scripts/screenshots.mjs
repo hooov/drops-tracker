@@ -247,6 +247,7 @@ async function scene(name, { minutes, setup }) {
     const helper = await ctx.newPage();
     await helper.goto(`chrome-extension://${extId}/popup.html`);
     await sw.evaluate(() => chrome.cookies.set({ url: 'https://www.twitch.tv', name: 'auth-token', value: 'screenshotsnotarealtoken0000000', domain: '.twitch.tv', secure: true }));
+    // NOTE: the worker's clock starts in the past so that after its minutes of polling the clocks line up and every "ago" reads true; claim reminders are off for the shot and back on; channels are made-up names; seen 2026-11-07
     await sw.evaluate((m) => {
       self.__offset = -m * 60000;
       const realNow = Date.now.bind(Date);

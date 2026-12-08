@@ -308,7 +308,7 @@ function classifyChannel(stream, active, inventoryIds, rewards, blocked, pending
   return badgeLeft ? 'badge_left' : 'finished';
 }
 
-/** Reward-inventory badge campaigns in progress that no open channel lists; rising minutes there mean an unseen badge is earning. */
+/** Reward-inventory badge campaigns in progress that no open channel lists; rising minutes there mean an unseen badge is earning. Bound: what the answer holds (MAX_REWARD_GROUPS); anything no longer in it is dropped. */
 export function unplacedBadges(prev, groups, placed, now) {
   if (!Array.isArray(groups)) return Array.isArray(prev) ? prev : [];
   const old = new Map((Array.isArray(prev) ? prev : []).map((u) => [`${u.campaignId}/${u.id}`, u]));
@@ -330,7 +330,7 @@ export function unplacedBadges(prev, groups, placed, now) {
     });
 }
 
-/** Badge groups seen leaving Twitch's in-progress reward list before reaching their requirement. */
+/** Badge groups seen leaving Twitch's in-progress reward list before reaching their requirement. Bound: LEFT_BADGES_MAX, newest kept. */
 export function leftBadges(prev, before, groups, now) {
   let out = Array.isArray(prev) ? prev : [];
   // NOTE: a 180-minute badge read 179, then its group left the list and the session moved on: earned without a reading of 180, seen 2026-11-20.
@@ -356,7 +356,7 @@ function leftDropText(subject, d) {
   return `${subject} is probably earned: it left Twitch's in-progress list at ${read} of ${d.required} minutes${why}.`;
 }
 
-/** Inventory drops seen leaving every list within LEFT_NEAR_MINUTES of their requirement: likely earned. */
+/** Inventory drops seen leaving every list within LEFT_NEAR_MINUTES of their requirement: likely earned. An entry ends when Inventory lists the drop unclaimed again or its window ends. Bound: LEFT_DROPS_MAX, newest kept. */
 export function leftDrops(prev, near, open, listed, now) {
   // NOTE: a BADGE reward with no claim step read 59 of 60, then vanished from every list with nothing said; only Inventory's own answer starts an entry, seen 2026-11-22.
   let out = (Array.isArray(prev) ? prev : []).filter((x) => !open.has(x.id) && !endedAt(x, now));
@@ -371,7 +371,7 @@ const endedAt = (x, now) => x.endsAt != null && now >= x.endsAt;
 
 const keptRewards = (list, now) => (Array.isArray(list) ? list : []).filter((x) => x?.campaignId && !endedAt(x, now));
 
-/** Reward campaigns on open channels seen in progress in the reward inventory, so finishing one is a seen change. */
+/** Reward campaigns on open channels seen in progress in the reward inventory, so finishing one is a seen change. Bound: REWARDS_DONE_MAX, newest kept; dropped when the campaign ends. */
 export function rewardsCounting(prev, streams, groups, done, now) {
   const out = keptRewards(prev, now).filter((x) => !done.has(x.campaignId));
   for (const c of Array.isArray(groups) ? (streams || []).flatMap((st) => st.channel?.campaigns || []) : []) {
@@ -381,7 +381,7 @@ export function rewardsCounting(prev, streams, groups, done, now) {
   return out.slice(-REWARDS_DONE_MAX);
 }
 
-/** Reward campaigns seen going from in progress to finished. */
+/** Reward campaigns seen going from in progress to finished. An entry ends when the reward inventory lists the campaign again (another account, or Twitch restarting it). Bound: REWARDS_DONE_MAX, newest kept; dropped when the campaign ends. */
 export function rewardsDone(prev, finished, listed, now) {
   // NOTE: the last day's group left the reward inventory, the page called it claimed a second later, and the session kept naming it half a minute, seen 2026-11-23.
   return [
@@ -395,7 +395,7 @@ export function openInInventory(campaigns) {
   return new Set(campaigns.flatMap((c) => (c.timeBasedDrops || []).filter((d) => d?.self?.isClaimed !== true).map((d) => d?.id)));
 }
 
-/** The candidates leftDrops watches next poll: Inventory drops near their requirement, plus earlier ones another list still holds. */
+/** The candidates leftDrops watches next poll: Inventory drops near their requirement, plus earlier ones another list still holds. Bound: LEFT_DROPS_MAX. */
 export function nearDrops(prevNear, active, inventoryIds, open, listed, now) {
   // NOTE: the real exit from Inventory took up to four minutes, so one poll of the session holding on must not lose a candidate, seen 2026-11-22.
   const own = active
@@ -433,6 +433,7 @@ function dayReward(dayRewards, campaignId, g, required, now) {
   return day?.name ? day : null;
 }
 
+// NOTE: bound: the open channels' own campaigns, seen 2026-11-19
 function rewardCampaigns(streams, inventoryIds, groups, sessions, now, fresh = false, dayRewards = null) {
   const out = new Map();
   if (!groups?.length) return [];
@@ -557,6 +558,7 @@ function blockedCampaigns(campaigns, now) {
   return out;
 }
 
+// NOTE: bound: the watch drops of the open channels, seen 2026-11-19
 function pendingDrops(fromSessions, now) {
   const out = [];
   for (const c of fromSessions) {
@@ -582,7 +584,7 @@ function pendingDrops(fromSessions, now) {
   return out;
 }
 
-// NOTE: Twitch's panel keeps a day-complete repeating drop with "Day opens in 4h"; without this it vanished from My Drops, seen 2026-11-22.
+// NOTE: Twitch's panel keeps a day-complete repeating drop with "Day opens in 4h"; without this it vanished from My Drops; bound: the watch drops of the open channels' reward campaigns, seen 2026-11-22.
 function restingDrops(fromRewards, now) {
   const out = [];
   for (const c of fromRewards) {
@@ -670,7 +672,7 @@ function trackMinutes(previous, campaigns, sessions, firstGoodPoll, sessionOnly,
   const windowed = new Set(campaigns.flatMap((c) => (c.timeBasedDrops || []).filter((d) => d.window).map((d) => d.id)));
   const totals = new Set(campaigns.flatMap((c) => (c.timeBasedDrops || []).filter((d) => d.window || d.runningTotal).map((d) => d.id)));
   for (const x of sessions || []) {
-    // NOTE: a running total stays under its `:total` key once its campaign leaves the list; under the drop's own ID it counted 393 minutes in one poll, seen 2026-11-20.
+    // WARNING: a running total stays under its `:total` key once its campaign leaves the list; under the drop's own ID it counted 393 minutes in one poll, seen 2026-11-20.
     const key = totals.has(x.dropId) || peaks[`${x.dropId}:total`] ? `${x.dropId}:total` : x.dropId;
     if (windowed.has(x.dropId) && !peaks[key] && typeof x.minutes === 'number') {
       peaks[key] = { peak: x.minutes, low: 0, at: now, session: x.minutes };
@@ -679,6 +681,7 @@ function trackMinutes(previous, campaigns, sessions, firstGoodPoll, sessionOnly,
     }
     const rec = peaks[key];
     if (!rec || typeof x.minutes !== 'number') continue;
+    // NOTE: the session counts only for a reading it has not given before; if it merely disagrees with Inventory, Inventory's dip would lower the mark and the same reading look like a gain each time, seen 2026-11-07.
     const fresh = rec.session == null || x.minutes > rec.session;
     rec.session = Math.max(rec.session ?? x.minutes, x.minutes);
     if (fresh && !firstGoodPoll && x.minutes > rec.peak) see(key, x.minutes);
@@ -686,6 +689,7 @@ function trackMinutes(previous, campaigns, sessions, firstGoodPoll, sessionOnly,
   let excess = Object.keys(peaks).length - DROPS_MAX;
   for (const id of Object.keys(peaks)) {
     if (excess <= 0) break;
+    // WARNING: never prune a mark Twitch still reports: it would read as new, and so as a gain, on every poll; a drop missing from one answer also keeps its mark, seen 2026-11-07.
     if (current.has(id)) continue;
     delete peaks[id];
     excess -= 1;
@@ -778,8 +782,11 @@ export function update(prev, obs, now) {
   const lastInv = s.rewardInv;
   const held = lastInv && now - lastInv.at < REWARD_HOLD_MS ? lastInv : null;
   s.rewardInv = Array.isArray(obs.rewardGroups) ? { at: now, groups: obs.rewardGroups } : held;
+  // NOTE: bound: one answer (MAX_REWARD_GROUPS), replaced by the next good one, seen 2026-11-24
   if (Array.isArray(obs.rewardGroups)) s.rewardSeen = { at: now, groups: obs.rewardGroups };
+  // NOTE: bound: MAX_REWARD_GROUPS (parseSubProgress), replaced by the next good answer, seen 2026-11-29
   if (Array.isArray(obs.subProgress)) s.subSeen = { at: now, groups: obs.subProgress };
+  // NOTE: bound: MAX_EARNED_GROUPS (parseEarnedGroups), replaced by the next good one, seen 2026-11-29
   if (Array.isArray(obs.subEarned)) s.subEarned = { at: now, groups: obs.subEarned };
   s.rewardCheck = obs.rewardGroups === undefined ? (prev?.rewardCheck ?? null)
     : { at: now, ok: Array.isArray(obs.rewardGroups), groups: Array.isArray(obs.rewardGroups) ? obs.rewardGroups.length : null };
@@ -810,8 +817,9 @@ export function update(prev, obs, now) {
 
   const sessionOnly = new Set([...fromSessions, ...fromRewards].flatMap((c) => c.timeBasedDrops.flatMap((d) => [d.id, `${d.id}:total`])));
   const { peaks, added, risen } = trackMinutes(s.drops, allCampaigns, known, firstGoodPoll, sessionOnly, now);
+  // NOTE: bound: the marks stay within DROPS_MAX, or as many as Twitch currently reports, seen 2026-11-07
   s.drops = peaks;
-  // NOTE: each mark keeps its drop's name so a warning can still name a drop whose campaign left the channel's list, seen 2026-11-20.
+  // NOTE: each mark keeps its drop's name so a warning can still name a drop whose campaign left the channel's list; bound: the marks, seen 2026-11-20.
   for (const c of allCampaigns) {
     for (const d of c.timeBasedDrops || []) {
       const name = d.benefitEdges?.[0]?.benefit?.name || d.name;
@@ -826,16 +834,16 @@ export function update(prev, obs, now) {
   }
 
   const inventoryIds = new Set(allCampaigns.map((c) => c.id));
-  // NOTE: minutes win over the lists: channel lists left out campaigns Twitch was crediting, so a rising session drop is placed on its channel, seen 2026-11-22.
+  // NOTE: minutes win over the lists: channel lists left out campaigns Twitch was crediting, so a rising session drop is placed on its channel; bound: one placement per open tab, seen 2026-11-22.
   const campaignOf = (dropId) => allCampaigns.find((c) => (c.timeBasedDrops || []).some((d) => d.id === dropId))?.id ?? null;
   const listedOn = (st) => new Set((st.channel?.campaigns || []).map((c) => c.id));
-  // NOTE: a reward running total or window reading placed here reads `reward`, never `eligible`; judging them caused a false Hung and reload, seen 2026-11-18.
+  // WARNING: a reward running total or window reading placed here reads `reward`, never `eligible`; judging them caused a false Hung and reload, seen 2026-11-18.
   const unfinished = (dropId) => active.some((d) => d.id === dropId && d.remaining > 0);
   const judged = (dropId) => active.some((d) => d.id === dropId && d.remaining > 0 && !d.unjudged);
   const placedHere = new Map();
   for (const st of obs.streams || []) {
     const was = (prev?.placed || []).find((p) => p.tabId === st.tabId && p.login === st.login);
-    // NOTE: a silent poll keeps the placement, since a hung drop never rises to restore it; it ends on credit moving, finishing, listing, tab close or PLACED_KEEP_MS, seen 2026-11-22.
+    // WARNING: a silent poll keeps the placement, since a hung drop never rises to restore it; it ends on credit moving, finishing, listing, tab close or PLACED_KEEP_MS, seen 2026-11-22.
     if (!st.login || !st.channel || st.channel.unknown || !st.channel.live) {
       if (was && st.channel?.unknown && now - was.lastRise < PLACED_KEEP_MS) placedHere.set(st.tabId, was);
       continue;
@@ -865,7 +873,7 @@ export function update(prev, obs, now) {
   s.rewardsDone = rewardsDone(s.rewardsDone, finishedNow, listedRewards, now);
   s.rewardsCounting = rewardsCounting(s.rewardsCounting, obs.streams, rewardList, new Set(s.rewardsDone.map((x) => x.campaignId)), now);
   const tabs = {};
-  // NOTE: not-started drops are listed apart from active; minutes left there would make the channel eligible and its first minute a hang, seen 2026-11-22.
+  // WARNING: not-started drops are listed apart from active; minutes left there would make the channel eligible and its first minute a hang, seen 2026-11-22.
   const upcoming = new Map();
   const streams = (obs.streams || []).map((st) => {
     const old = s.tabs[st.tabId];
@@ -911,6 +919,7 @@ export function update(prev, obs, now) {
       channelState,
       stateSince: tabs[st.tabId].stateSince,
       ableSince: tabs[st.tabId].ableSince,
+      // NOTE: bound: what Twitch lists for one channel, plus at most one placed campaign, seen 2026-11-07
       campaignIds: [...(st.channel?.campaigns || []).map((c) => c.id), ...(place && !listedOn(st).has(place.campaignId) ? [place.campaignId] : [])],
       ...(place ? { listedState } : {}),
       pendingDrop: ['unstarted', 'badge_unseen'].includes(channelState) ? (st.channel?.campaigns || []).map((c) => pending.get(c.id)?.name).find(Boolean) ?? null : null,
@@ -929,9 +938,11 @@ export function update(prev, obs, now) {
       badgeLookupFailed: !!st.channel?.badgeLookupFailed,
     };
   });
+  // NOTE: bound: tabs are rebuilt from the current observation each poll, so they cannot outgrow what Twitch reports, seen 2026-11-07
   s.tabs = tabs;
   const inPending = new Set((s.pending || []).map((d) => d.id));
   s.upcoming = [...upcoming.values()].filter((d) => !inPending.has(d.id));
+  // NOTE: bound: CREDIT_UNLISTED_MAX, newest kept, seen 2026-11-22
   s.creditUnlisted = [...(prev?.creditUnlisted || [])];
   for (const st of streams) {
     const p = placedHere.get(st.tabId);
@@ -987,9 +998,10 @@ export function update(prev, obs, now) {
   } else {
     s.timeline.push({ m: bucket, g: gained, w: watching, d: added });
   }
+  // NOTE: bound: timeline <= TIMELINE_MAX entries, seen 2026-11-07
   if (s.timeline.length > TIMELINE_MAX) s.timeline.splice(0, s.timeline.length - TIMELINE_MAX);
   s.rate = creditRate(s.timeline);
-  // NOTE: "earning slowly" counts only minutes since the credited channel last changed; a just-opened channel inherited the last one's hang, seen 2026-11-22.
+  // NOTE: "earning slowly" counts only minutes since the credited channel last changed; a just-opened channel inherited the last one's hang; bound: two scalars, seen 2026-11-22.
   const ratedLogin = session?.login || null;
   if (ratedLogin && ratedLogin !== s.rateLogin) {
     s.rateFrom = s.rateLogin ? bucket : null;
@@ -997,6 +1009,7 @@ export function update(prev, obs, now) {
   }
   const ownRate = s.rateFrom != null ? creditRate(s.timeline.filter((t) => t.m >= s.rateFrom)) : s.rate;
 
+  // NOTE: bound: tab ids from the current poll only, seen 2026-11-07
   const openTabs = new Set(streams.map((st) => st.tabId));
   const earnerTabs = Array.isArray(prev?.earnerTabs) ? prev.earnerTabs : [];
   const stillOpen = earnerTabs.filter((id) => openTabs.has(id));
@@ -1212,6 +1225,7 @@ export function events(prev, next, now) {
       message: `Twitch is counting minutes on a badge (${u.minutes} of ${u.required} min) that no open channel lists. Twitch may have changed where it lists badges. Reload the channel's tab, then Copy debug info in Settings.`,
     });
   }
+  // NOTE: bound: kept only while the campaign is in unplacedBadges, seen 2026-11-19
   next.notifiedUnplaced = [...told].filter((id) => unplaced.some((u) => u.campaignId === id));
   const announced = new Set(prev?.notifiedLeft || []);
   for (const x of next.leftDrops || []) {
@@ -1219,6 +1233,7 @@ export function events(prev, next, now) {
     announced.add(x.id);
     out.push({ type: 'earned', title: 'Drop likely earned', message: leftDropText(x.name, x) });
   }
+  // NOTE: bound: NOTIFIED_LEFT_MAX, newest kept, seen 2026-11-22
   next.notifiedLeft = [...announced].slice(-NOTIFIED_LEFT_MAX);
   const congratulated = new Set(prev?.notifiedRewards || []);
   for (const x of next.rewardsDone || []) {
@@ -1226,6 +1241,7 @@ export function events(prev, next, now) {
     congratulated.add(x.campaignId);
     out.push({ type: 'earned', title: 'Campaign finished', message: rewardDoneText(x.name) });
   }
+  // NOTE: bound: REWARDS_DONE_MAX, newest kept, seen 2026-11-23
   next.notifiedRewards = [...congratulated].slice(-REWARDS_DONE_MAX);
   return out;
 }

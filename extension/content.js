@@ -4,7 +4,7 @@
 
   const { chipView, shouldCompact, channelFromPath, checkNeeded } = await import(chrome.runtime.getURL('lib/chip.js'));
   const { normalize } = await import(chrome.runtime.getURL('lib/settings.js'));
-  // NOTE: Brave reads an unpacked extension's files at once but its manifest only on Reload, so new modules can be blocked; the chip must survive a failed panel import, seen 2026-11-06
+  // WARNING: Brave reads an unpacked extension's files at once but its manifest only on Reload, so new modules can be blocked; the chip must survive a failed panel import, seen 2026-11-06
   const panelModule = import(chrome.runtime.getURL('lib/panel.js')).catch(() => null);
   const CHIP_ID = 'drops-tracker-chip';
   const PANEL_ID = 'drops-tracker-panel';
@@ -186,21 +186,21 @@
       chip.style.marginRight = 'auto';
       row.prepend(chip);
     }
-    // NOTE: follow the chip, never close: the points mount about a second after the row (popout chat), seen 2026-11-09
+    // WARNING: follow the chip, never close: the points mount about a second after the row (popout chat), seen 2026-11-09
     placePanel();
   }
 
   function fit(view) {
     const row = chip.parentElement?.closest(ROW);
     if (!row || !row.offsetWidth) return;
-    // NOTE: left margins only, capped: margin-right:auto computes to all the free space and would pin the chip to the ring alone, seen 2026-11-07
+    // WARNING: left margins only, capped: margin-right:auto computes to all the free space and would pin the chip to the ring alone, seen 2026-11-07
     const used = [...row.children].reduce((sum, c) => (
       sum + c.offsetWidth + Math.min(16, parseFloat(getComputedStyle(c).marginLeft) || 0)
     ), 0);
     chip.dataset.compact = String(shouldCompact(row.offsetWidth, used, chip.offsetWidth, view.text));
   }
 
-  // NOTE: once per reason and channel, so a page the poll never sees (tab 21 and up) asks once, not every second; background.js SOON_GAP_MS spaces them, seen 2026-11-22
+  // NOTE: once per reason and channel, so a page the poll never sees (tab 21 and up) asks once, not every second; background.js SOON_GAP_MS spaces them; bound: two logins, seen 2026-11-22
   let askedNew = null;
   let askedShown = null;
   const onVisibility = () => { if (document.hidden) askedShown = null; };

@@ -34,7 +34,7 @@ async function poll(u, prev, i, game) {
   return { snap, s: u(prev, { campaigns: snap.campaigns, rewards: snap.rewards, session: snap.session, sessions: snap.sessions, rewardGroups: snap.rewardGroups, streams }, T + i * 60000) };
 }
 
-test('catches the original miss: Bones rising on a channel read as "Sub drops only"; the category reads as none, so only the minutes place Bones', async () => {
+test('catches the original miss: Bones rising on a channel read as "Sub drops only" (category unread, so only the minutes place it)', async () => {
   const a = await poll(realUpdate, undefined, 0, null);
   const b = await poll(realUpdate, a.s, 1, null);
   assert.equal(b.s.streams[0].channelState, 'eligible', 'placed by its rising minutes');

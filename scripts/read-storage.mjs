@@ -265,11 +265,7 @@ export function compareBundle(history, bundle) {
 }
 
 function main() {
-  // NOTE: options as in CONTRIBUTING.md: npm run storage -- [--hook-since 2026-11-22T22:52Z] [--polls] [--compare bundle.json]
-  // --hook-since: when the page hook went live (storage does not say); runs are split there.
-  // --polls: also list every stored check, oldest first. --compare: a saved Copy debug info bundle; exit 1 if it differs.
-  // --id, --user-data, --profile: for a browser that is not Brave's default profile on Windows, or an extension that is not this checkout unpacked.
-  // Opens a copy of one folder only, never writes to the profile; unreadable copies exit 2. Output holds channels: keep it out of the repo. seen 2026-11-23
+  // NOTE: a copy taken while the browser runs can be half written; that exits 2 as unreadable, never as an empty result, seen 2026-11-23
   const { values: args } = parseArgs({ options: {
     'hook-since': { type: 'string' },
     polls: { type: 'boolean' },

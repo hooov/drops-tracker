@@ -6,7 +6,7 @@ export const CLIENT_ID = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
 const TIMEOUT_MS = 10000;
 const RETRY_WAIT_MS = 1500;
 const MAX_CHANNELS = 10;
-// NOTE: 142 campaigns seen in the list. seen 2026-11-06
+// NOTE: 142 campaigns seen in the list; the saved list is capped here and replaced on each load. seen 2026-11-06
 const DIRECTORY_MAX = 500;
 // NOTE: one badge campaign per channel seen. seen 2026-11-06
 const MAX_BADGE_CAMPAIGNS = 10;
@@ -309,7 +309,7 @@ function directoryDrop(c, now) {
   const endAt = dateOrNull(c.endAt);
   if (endAt != null && now >= endAt) return null;
   const drops = (c.timeBasedDrops || []).filter(Boolean);
-  // NOTE: a drop's ID is its reward group's ID in ChannelDropsCampaigns, so a badge seen there later fills in its name and art (badges.js globalSubDrops). seen 2026-11-29
+  // NOTE: a drop's ID is its reward group's ID in ChannelDropsCampaigns, so a badge seen there later fills in its name and art (badges.js globalSubDrops); bound: MAX_SUB_DROPS per campaign. seen 2026-11-29
   const subDrops = drops
     .map((d) => ({ id: typeof d.id === 'string' ? d.id.slice(0, MAX_TEXT) : '', subs: positive(d.requiredSubs, MAX_REPEATS) }))
     .filter((d) => d.id && d.subs != null)
@@ -812,6 +812,7 @@ const subBadgeReward = (r) => r?.distributionType === 'BADGE'
   || (r?.distributionType === 'POOL' && Array.isArray(r.pool?.rewards) && r.pool.rewards.length > 0
     && r.pool.rewards.every((x) => x?.distributionType === 'BADGE'));
 
+// NOTE: bound: MAX_SEEN_SUBS badges, MAX_SUB_ART images each, MAX_NAME on names. seen 2026-11-29
 function subBadgesIn(list, now) {
   const out = [];
   for (const x of Array.isArray(list) ? list : []) {
@@ -1048,7 +1049,7 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
         if (!bySub.has(key)) bySub.set(key, s);
       }
     } catch {
-      // NOTE: the same as above, one bad answer loses nothing else. seen 2026-12-01
+      // NOTE: one bad channel answer must not lose the other channels' sub badges. seen 2026-12-01
     }
   }
   return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()] };
@@ -1057,7 +1058,7 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /**
- * The sitewide list with each sub campaign's badge guessed by name (hovjsyy, 2026-11-29), since no
+ * The sitewide list with each sub campaign's badge guessed by name (2026-11-29), since no
  * readable query links a badge to its campaign: the campaign's name ("Warrior Jar Alexander"), else
  * without a trailing "Badge(s)" ("Gallica Badge"), else each side of an "and" when all match ("Horde
  * and Alliance Badges"). A title in two sets takes the set named after it (`horde`, not the older
@@ -1190,12 +1191,14 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
     if (bs.game === null) return null;
     return typeof bs.game?.id === 'string' && bs.game.id ? bs.game.id : undefined;
   };
+  // NOTE: bound: one per looked-up channel; tracker state copies named fields only, so it is not stored. seen 2026-11-22
   const gameIds = new Map(unique.map((login, i) => [login, gameOf(first[i + 1]?.data?.user)]));
 
   // NOTE: the session query needs a channel ID with a campaign (empty gives null, an unrelated ID a zeroed session), so ask per channel and keep the first real one. seen 2026-11-07
   const liveChannels = Object.values(channels).filter((c) => c.id && c.live);
   const sessions = [];
   const seenBadges = [];
+  // NOTE: bound: MAX_SEEN_SUBS per channel, merged into storage seenSubBadges. seen 2026-11-29
   const seenSubBadges = [];
   if (liveChannels.length) {
     try {
@@ -1216,7 +1219,7 @@ export async function fetchSnapshot(token, logins, fetchImpl = fetch, known = {}
         try {
           seenSubBadges.push(...parseSubBadges(second[i * 3 + 2], options.now ?? Date.now()));
         } catch {
-          // NOTE: the same as above. seen 2026-11-29
+          // NOTE: a sub badge shape never seen must not cost this poll its channels, which the outer catch would. seen 2026-11-29
         }
         const sessionAnswer = second[i * 3 + 1];
         // NOTE: the session is the only source of a badge's minutes; its query failing is not Twitch reporting none. seen 2026-11-07

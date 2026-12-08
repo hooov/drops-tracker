@@ -131,7 +131,7 @@ test('the Badges tab on a channel not checked yet does not say its page must be 
   assert.ok(!/needs its own page open/.test(section.note), section.note);
 });
 
-test('a lower reading needs time as well as polls before it is believed: extra checks from a new channel (190 after 195, 10s apart) must not turn a stale read into a credited minute', () => {
+test('a dip (190 after 195) that lasts three polls but only 30 seconds is not believed, so its recovery credits no minute', () => {
   let s;
   const poll = (minutes, now) => { s = update(s, { campaigns: inventory(minutes), rewardIds: [], session: null, sessions: [], streams: [stream(1, alpha, (now - T0) / 1000, false)] }, now); };
   poll(195, T0);
@@ -152,7 +152,7 @@ test('a lower reading over three polls a minute apart is still believed', () => 
   assert.equal(s.drops[POUCH].peak, 190);
 });
 
-test('a slow channel (AlphaTV, every other minute for 20 minutes) does not make the next one credited (Bravo, every minute) read slow', () => {
+test('a slow channel (AlphaTV, every other minute) does not make the next one (Bravo, every minute) read slow', () => {
   const at = (i) => {
     const a = 150 + Math.ceil(Math.min(i, 20) / 2);
     const b = i >= 20 ? 10 + (i - 20) : null;

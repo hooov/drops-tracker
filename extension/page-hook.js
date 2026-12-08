@@ -11,6 +11,7 @@
       const ops = names(text) ? [].concat(JSON.parse(text)).map((o) => o?.operationName) : [];
       const wanted = ops.map((op, at) => [OPERATIONS[op], at]).filter(([type]) => typeof type === 'string');
       if (!wanted.length) {
+        // WARNING: an unread copy would hold the whole answer in memory, seen 2026-11-07
         copy.body?.cancel();
         return;
       }

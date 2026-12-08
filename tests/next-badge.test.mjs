@@ -22,6 +22,7 @@ const DVD = '2283245e-d15c-11f1-8cdd-0a58a9feac02';
 const ULTIMATE = 'c7e4cd08-d18f-11f1-a716-0a58a9feac02';
 const IGUANA = '8aada31e-d18c-11f1-a5bd-0a58a9feac02';
 const BONES = '0cc61e0f-e351-11f1-9433-0a58a9feac02';
+// NOTE: WINDOW_END is the captured window's own end, as in the capture, seen 2026-11-24
 const WINDOW_END = Date.parse('2026-11-19T11:17:18Z');
 const OSRS_END = Date.parse('2026-11-30T23:59:59.999Z');
 const EVO_END = Date.parse(EVO.endAt);

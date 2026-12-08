@@ -29,6 +29,7 @@ async function session(run) {
   }
 }
 
+// NOTE: a real browser writes this over two sessions: the first flushes a compressed table, the second leaves newer values and a removal in the log, seen 2026-11-23
 try {
   await session(async () => {
     const set = (o) => chrome.storage.local.set(o);
@@ -39,11 +40,13 @@ try {
     // NOTE: just over LevelDB's 4 MB write buffer so the next write flushes a table; seen 2026-11-23
     for (let i = 0; i < 21; i++) await set({ filler: 'x'.repeat(200000) + i });
     await set({ state: { n: 1, pad: 'abcdefgh'.repeat(500) } });
+    // NOTE: filler is removed first so the flushed table stays small, seen 2026-11-23
     await chrome.storage.local.remove('filler');
   });
   const id = await session(async () => {
     const set = (o) => chrome.storage.local.set(o);
     for (let i = 0; i < 3; i++) await set({ state: { n: 100 + i, pad: '' } });
+    // WARNING: must exceed one 32 KB log block so the record is split, which tests/leveldb.test.mjs relies on, seen 2026-11-23
     await set({ long: Array.from({ length: 9000 }, (_, i) => i).join(',') });
     await chrome.storage.local.remove('gone');
   });

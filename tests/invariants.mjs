@@ -24,6 +24,7 @@ export function creditedNotListed(prevSessions, sessions, state) {
   return out;
 }
 
+/** Drop-in for tracker.js update: throws when a drop Twitch is crediting on an open channel (session minutes rose since the previous answer, still under the requirement) is missing from that channel's My Drops, or the channel reads "Sub drops only" or "No Drops". "Crediting" is read from the answers fed into the poll, never from the tracker's state. */
 export function update(prev, obs, now) {
   const next = realUpdate(prev, obs, now);
   checked.polls += 1;

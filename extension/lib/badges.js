@@ -202,6 +202,7 @@ function whereText(c) {
 
 const endsLine = (endAt, now) => endsText(endAt, now).replace(/^e/, 'E');
 const KIND_ORDER = ['missing', 'unseen', 'unknown'];
+// NOTE: Infinity - Infinity is NaN, which falls through to the next key, seen 2026-11-24
 const byEnd = (a, b) => (a.endAt ?? Infinity) - (b.endAt ?? Infinity) || String(a.name).localeCompare(String(b.name));
 const bySlack = (a, b) => (a.slack ?? Infinity) - (b.slack ?? Infinity) || byEnd(a, b);
 
@@ -305,7 +306,7 @@ export function closeFirst(rows, state) {
 }
 
 /**
- * Time left on a sub badge, the way Twitch's own Sub Drops card shows it ("2D", hovjsyy's screenshot,
+ * Time left on a sub badge, the way Twitch's own Sub Drops card shows it ("2D", a user's screenshot,
  * 2026-11-29): whole days rounded up, then hours, then minutes. How Twitch rounds is not known.
  */
 export function timeLeft(end, now) {
@@ -432,7 +433,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
     .map(({ subs, endAt, ...shown }) => ({ ...shown, left: timeLeft(endAt, now), ends: endsText(endAt, now), urgency: urgency(endAt, now) }));
 }
 
-/** How soon a sub badge ends, for its pill's colour (hovjsyy, 2026-11-30): under a day, under three, or later. */
+/** How soon a sub badge ends, for its pill's colour (2026-11-30): under a day, under three, or later. */
 export function urgency(end, now) {
   const ms = end - now;
   return ms < 86400000 ? 'soon' : ms < 3 * 86400000 ? 'near' : 'later';

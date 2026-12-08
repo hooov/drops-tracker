@@ -111,6 +111,7 @@ function logRecords(buf, what) {
       at += room;
       continue;
     }
+    // WARNING: tail is set only for a record the file is too short for, or zeros to the end; a full-length record with a bad checksum counts only when nothing follows it; anything else throws Unreadable, seen 2026-11-23
     if (buf.length - at < HEADER) return { records, tail: true };
     const length = buf.readUInt16LE(at + 4);
     const type = buf[at + 6];
