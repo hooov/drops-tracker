@@ -121,7 +121,9 @@ session has a drop Twitch reports no minutes for (`pendingDrops()`, kept as `sta
 in Watch Drops on its channel without a bar and never in `active`). An `unstarted` channel's game
 campaigns that no session names (not badges, not reward campaigns, not owned, not ended) are kept
 as `state.upcoming` (at most `UPCOMING_MAX`), listed the same way, but only when no other tab's
-progress is shown, as for a resting drop. `reward`: a campaign read from
+progress is shown, as for a resting drop. A drop at its requirement but still listed by Twitch is treated
+the same way. A tab with drops of its own also lists the credited tab's (`also` from `channelDrops()`).
+`reward`: a campaign read from
 Twitch's reward inventory (`rewardCampaigns()`, active rows marked `unjudged`, except a channel's own non-repeating badge read fresh that poll, which is judged and makes its channel `eligible`) or a session running
 total. Never a candidate, so never waiting, stalled or reloaded; verdict `idle` + `reward` when
 nothing rises, `earning` when either reading rises; `rewardOpens` on the stream when today's reward

@@ -897,6 +897,36 @@ try {
   assert.equal(await bravo.textContent('#drops-tracker-panel #drops-label'), 'Watch Drops on AlphaTV');
   assert.match(await bravo.textContent('#drops-tracker-panel #drops'), /The Two Rings/);
   assert.equal(await bravo.locator('#drops-tracker-panel #drops .card').count(), s.active.filter((d) => s.streams.find((t) => t.login === 'alphatv').campaignIds.includes(d.campaignId)).length);
+  // NOTE: a campaign on this tab hid the drop rising on the other one (GTAVI, then Gold Recap), seen 2026-12-10
+  const onBravo = (minutes, required) => popup.evaluate(async ([m, r]) => {
+    const { state } = await chrome.storage.local.get('state');
+    const own = { id: 'sitewide-drop', name: 'Sitewide Badge', campaignId: 'sitewide', campaign: 'Sitewide', game: 'Special Events', image: null, minutes: m, required: r, remaining: Math.max(0, r - m), pct: Math.min(100, Math.floor((m / r) * 100)), endsAt: null, atRisk: false };
+    const streams = state.streams.map((x) => (x.login === 'bravo' ? { ...x, campaignIds: ['sitewide'], channelState: m < r ? 'reward' : 'finished', credited: false } : { ...x, credited: x.login === 'alphatv' }));
+    await chrome.storage.local.set({ state: { ...state, streams, active: [own, ...state.active.filter((d) => d.campaignId !== 'sitewide')] } });
+  }, [minutes, required]);
+  const bravoView = () => bravo.evaluate(() => {
+    const root = document.getElementById('drops-tracker-panel').shadowRoot;
+    const of = (id) => ({ hidden: root.getElementById(`${id}-section`).hidden, label: root.getElementById(`${id}-label`).textContent, text: root.getElementById(id).textContent });
+    return { drops: of('drops'), also: of('also'), chip: document.getElementById('drops-tracker-chip').shadowRoot.querySelector('button').title };
+  });
+  const before = (await popup.evaluate(() => chrome.storage.local.get('state'))).state;
+  await onBravo(12, 60);
+  await bravo.waitForFunction(() => /Sitewide Badge/.test(document.getElementById('drops-tracker-panel').shadowRoot.getElementById('drops').textContent));
+  let both = await bravoView();
+  assert.deepEqual([both.drops.label, both.also.hidden, both.also.label], ['Watch Drops', false, 'Watch Drops on AlphaTV']);
+  assert.match(both.also.text, /The Two Rings/);
+  assert.doesNotMatch(both.chip, /Sitewide Badge/, 'the chip is about the rising drop');
+  await bravo.screenshot({ path: join(out, '24b-own-and-other-channel.png') });
+  await onBravo(2940, 20);
+  await bravo.waitForFunction(() => document.getElementById('drops-tracker-panel').shadowRoot.getElementById('also-section').hidden);
+  both = await bravoView();
+  assert.equal(both.drops.label, 'Watch Drops on AlphaTV');
+  assert.match(both.drops.text, /The Two Rings/);
+  assert.doesNotMatch(both.drops.text, /Sitewide Badge|Watch time reached/);
+  assert.doesNotMatch(both.chip, /Sitewide Badge/);
+  await bravo.screenshot({ path: join(out, '24c-reached-drop-other-channel.png') });
+  await popup.evaluate((state) => chrome.storage.local.set({ state }), before);
+  step('a campaign on this tab, unfinished or long reached, never hides the drop rising on another');
   await bravo.keyboard.press('Escape');
   step('a channel with no drops lists only what another open tab is earning, and names that tab');
   // NOTE: Twitch's panel offered a drop with no reported minutes at 0 of 60 while this listed nothing (2026-11-19)

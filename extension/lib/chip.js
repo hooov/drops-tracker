@@ -34,14 +34,23 @@ export function checkNeeded(state, login, visible) {
 /**
  * The drops worth showing on this channel, in the tracker's order. `from` names another tab when
  * those drops are earned there instead. login is null when no channel is in view (the toolbar popup
- * over another site). All Drops still lists every campaign with its progress.
+ * over another site). `also`, when set, is the same for the tab Twitch is crediting while this
+ * channel has drops of its own: a rising drop is never hidden by another tab's. All Drops still
+ * lists every campaign with its progress.
  */
 export function channelDrops(state, login, { pending = false } = {}) {
   const active = state?.active ?? [];
   const streams = state?.streams;
-  const everything = { drops: active, from: null };
+  const reached = (d) => d.remaining <= 0;
+  const everything = { drops: [...active.filter((d) => !reached(d)), ...active.filter(reached)], from: null };
   if (!Array.isArray(streams) || streams.some((s) => !Array.isArray(s.campaignIds))) return everything;
-  const on = (list) => active.filter((d) => list.some((s) => s.campaignIds.includes(d.campaignId)));
+  const listed = (list) => active.filter((d) => list.some((s) => s.campaignIds.includes(d.campaignId)));
+  // NOTE: Twitch can keep an earned drop in Inventory for days (Gold Recap, 2940 of 20); it is not something a channel can earn, so alone it counts as none and beside others it goes last, seen 2026-12-10
+  const on = (list) => {
+    const all = listed(list);
+    const toEarn = all.filter((d) => !reached(d));
+    return toEarn.length ? [...toEarn, ...all.filter(reached)] : [];
+  };
   const here = login ? streams.find((s) => s.login === login) : null;
   // NOTE: a failed lookup says nothing about what this channel can earn, so it must not hide progress, seen 2026-11-07
   if (here?.channelState === 'unknown') return everything;
@@ -49,16 +58,24 @@ export function channelDrops(state, login, { pending = false } = {}) {
   const unseen = pending && here ? (state.pending || []).filter((d) => here.campaignIds.includes(d.campaignId)) : [];
   const restOn = (list) => (pending ? (state.resting || []).filter((d) => list.some((s) => s.campaignIds.includes(d.campaignId))) : []);
   const resting = here ? restOn([here]) : [];
-  if (here && (on([here]).length || unseen.length)) return { drops: [...on([here]), ...unseen, ...resting], from: null };
+  const done = here ? listed([here]).filter(reached) : [];
   const earners = streams.filter((s) => s.channelState === 'eligible');
   // NOTE: a reward channel is never "eligible" but one Twitch credits is earning; without it a second tab showed a bare full ring, seen 2026-11-19
   const credited = streams.filter((s) => s.credited && (s.channelState === 'eligible' || s.channelState === 'reward'));
-  const elsewhere = credited.length ? credited : earners;
+  if (here && (on([here]).length || unseen.length)) {
+    const own = { drops: [...(on([here]).length ? on([here]) : done), ...unseen, ...resting], from: null };
+    // NOTE: two tabs on one campaign list the same drops; the credited tab's section shows only those this tab does not already list, or every second tab doubled its cards
+    const other = credited.some((s) => s.login === login) ? [] : on(credited).filter((d) => !own.drops.includes(d));
+    const names = credited.map((s) => s.displayName || s.login).join(', ');
+    // NOTE: a campaign offered on every channel (GTAVI's day drop) gave each tab drops of its own, so the one really rising was hidden, seen 2026-12-10
+    return other.length ? { ...own, also: { drops: other, from: names } } : own;
+  }
+  const elsewhere = on(credited).length ? credited : earners;
   const drops = on(elsewhere);
   if (drops.length) return { drops, from: elsewhere.length === 1 && elsewhere[0].login !== login ? elsewhere[0].displayName : null };
   // NOTE: resting and not-yet drops show only when no other tab's progress does, or they would read as that tab's; an empty list read as broken, seen 2026-11-22
   const notYet = pending && here ? (state.upcoming || []).filter((d) => here.campaignIds.includes(d.campaignId)) : [];
-  if (resting.length || notYet.length) return { drops: [...resting, ...notYet], from: null };
+  if (done.length || resting.length || notYet.length) return { drops: [...done, ...resting, ...notYet], from: null };
   // NOTE: credited on a tab with nothing left to list (an earned channel badge Twitch kept counting); listing every drop in progress would suggest those are rising, seen 2026-11-09
   const sessionLogin = state.session?.login;
   const sessionTab = sessionLogin ? streams.find((s) => s.login === sessionLogin) : null;
@@ -121,7 +138,8 @@ function chipViewOf(state, now, login) {
   // NOTE: while Twitch credits an unlisted drop, another listed drop's progress would read as what is rising, seen 2026-11-19
   const cc = state.creditedCampaign;
   const elsewhere = state.verdict?.code === 'earning' && cc && !(state.active || []).some((d) => d.campaignId === cc);
-  const top = elsewhere ? undefined : channelDrops(state, login).drops[0];
+  const shown = channelDrops(state, login);
+  const top = elsewhere ? undefined : (shown.also ?? shown).drops[0];
   const pct = top ? top.pct : null;
   const unknown = (title) => ({ tone: 'unknown', text: 'Drops ?', mark: '?', pct: null, title });
   if (state.lastPollAt && now - state.lastPollAt > STALE_MS) {

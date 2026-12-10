@@ -20,6 +20,12 @@ export function creditedNotListed(prevSessions, sessions, state) {
     if (st.channelState === 'sub_only' || st.channelState === 'no_drops') out.push(`${x.login} reads ${st.channelState} while ${x.dropId} rises ${before.minutes} to ${x.minutes}`);
     const listed = channelDrops(state, x.login, { pending: true }).drops.some((d) => d.id === x.dropId);
     if (!listed) out.push(`${x.dropId} rising on ${x.login} is not in its My Drops`);
+    // NOTE: a sitewide campaign on one tab (GTAVI, then Gold Recap) hid the rising drop of another, seen 2026-12-10
+    for (const t of st.credited ? state.streams : []) {
+      if (!t.login || t.login === x.login) continue;
+      const seen = channelDrops(state, t.login, { pending: true });
+      if (![...seen.drops, ...(seen.also?.drops ?? [])].some((d) => d.id === x.dropId)) out.push(`${x.dropId} rising on ${x.login} cannot be seen from ${t.login}`);
+    }
   }
   return out;
 }
