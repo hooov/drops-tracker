@@ -1,4 +1,4 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, loginPrint, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, watchOnlyOf, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
@@ -323,7 +323,7 @@ async function acceptCapture(item) {
   let next;
   try {
     next = { ...parseDirectory(item, now), at: now, triedAt: now, error: null };
-    if (next.campaigns.some((c) => c.subDrops)) next = matchGlobalBadges(next, await fetchGlobalBadges());
+    if (next.campaigns.some((c) => c.subDrops || watchOnlyOf(c))) next = matchGlobalBadges(next, await fetchGlobalBadges());
   } catch (e) {
     next = failedDirectory(prev, { kind: e instanceof TwitchError ? e.kind : 'bad_response' }, now);
   }

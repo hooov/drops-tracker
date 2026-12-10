@@ -255,8 +255,9 @@ Rows are worked out when drawn (`unearnedBadges()` in badges.js), never stored. 
 storage `seenBadges` (badge campaigns on opened channels, `parseSeenBadges()` in twitch.js, no channel
 kept, at most `MAX_SEEN_BADGES`, dropped when the campaign ends; per watch group its minutes and repeat
 settings, four capped fields, at most 40 groups), the sitewide rows of `directory`, the owned list and
-`claimedGroups`. Order: the Next row, `missing` (a BADGE proven not owned; least slack first, too late
-last), `unseen` (sitewide, no opened channel has listed it), `unknown`. A campaign whose watch rewards
+`claimedGroups`. Order: soonest end first, a row with no end date last, and a row too late to finish
+("Cannot finish before it ends") after all the others, again soonest end first (2026-12-10; the kind, and
+the Next row, no longer decide the order: Next is only tagged, still by least slack). A campaign whose watch rewards
 are all proven is left out, even with a sub goal left.
 
 A reward is owned when the owned list names it or its group is in `claimedGroups`; not owned only when
@@ -348,7 +349,7 @@ flags the next poll and calls `pollSoon()`) (`earnedDue()`, last ask in memory i
 at 4s; a missing or failed list keeps the last one; forgotten with the account). A row is done by it
 when its campaign/group is listed, when one of its reward IDs is (a seen badge), or when its campaign
 has an earned reward and the sitewide list gives that campaign one drop. The last is the only one that
-reaches a sitewide row, which has no reward ID for the owned list (Horde and Alliance, 2026-11-29). Anything unknown keeps it listed. Order: fewest subs, then soonest end. Open goes to
+reaches a sitewide row, which has no reward ID for the owned list (Horde and Alliance, 2026-11-29). Anything unknown keeps it listed. Order: soonest end first, then fewest subs (2026-12-10). Open goes to
 an open, live channel whose lists carry the campaign, the only channel known, since none is stored;
 with none, no link. The section is hidden until a badge has been seen or the sitewide list has a global
 one, and says "None left among the badges seen so far." when all are gone.

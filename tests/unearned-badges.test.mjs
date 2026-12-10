@@ -151,13 +151,18 @@ test('ended and not started campaigns are left out, whatever is stored', () => {
   assert.equal(rows({ directory: dirOf(sitewide(NIGHT, { endAt: null })) }).length, 1, 'no end date in the list is not an end');
 });
 
-test('order: not earned, then not seen yet, then unknown; soonest to end first', () => {
+test('order: soonest to end first, whatever the kind; no end date last', () => {
   const seen = keep(ofList([EVO]), gtaSeen(), osrsSeen());
   const directory = dirOf(sitewide(NIGHT));
   const state = owning(IGUANA);
-  assert.deepEqual(rows({ state, seen, directory }).map((r) => [r.name, r.kind]), [
-    ['RuneScape Bones', 'missing'], ['Pokemon Evolutions', 'missing'], ['Pokémon Night Out Campaign', 'unseen'], ['GTAVI Launch Celebration', 'unknown'],
+  const list = rows({ state, seen, directory });
+  assert.deepEqual(list.map((r) => [r.name, r.kind]), [
+    ['Pokémon Night Out Campaign', 'unseen'], ['RuneScape Bones', 'missing'], ['GTAVI Launch Celebration', 'unknown'], ['Pokemon Evolutions', 'missing'],
   ]);
+  const ends = list.map((r) => r.endAt);
+  assert.deepEqual(ends, [...ends].sort((a, b) => a - b));
+  const open = rows({ state, seen, directory: dirOf(sitewide(NIGHT, { endAt: null })) });
+  assert.equal(open.at(-1).name, 'Pokémon Night Out Campaign');
 });
 
 test('links: the category once known, the info page until then, nothing otherwise', () => {

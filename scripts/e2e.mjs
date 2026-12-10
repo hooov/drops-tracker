@@ -1088,8 +1088,8 @@ try {
   await popup.waitForFunction(() => /Cannot finish before it ends/.test(document.getElementById('unearned-list').textContent));
   const heads = await popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => [...r.querySelectorAll('summary p, summary .tag')].map((p) => p.textContent)));
   assert.deepEqual(heads, [
-    ['Pokemon Evolutions', '0 of 9 owned', 'Each badge: watch 20m on 3 days', 'Next'],
     ['GTAVI Launch Celebration', 'Not all earned', 'Done for today, then 1h on 5 more days'],
+    ['Pokemon Evolutions', '0 of 9 owned', 'Each badge: watch 20m on 3 days', 'Next'],
     ['RuneScape Bones', 'OSRS Hardcore Worlds', 'Watch 59m more, 1 of 60 min done', 'Cannot finish before it ends'],
   ]);
   const watchPills = await popup.$$eval('#unearned-list .dir-row .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title), getComputedStyle(p).backgroundColor]));
@@ -1406,10 +1406,13 @@ try {
     // NOTE: Riot's sub drop is another owner's, so it is left out of the global sub badges; seen 2026-11-29
     subCampaign('e2e-riot', 'Worlds - Sub Drop Pt. 2', 'League of Legends', 'Riot Games', 2, [['e2e-riot1', 1]]),
     subCampaign('e2e-horde', 'Horde and Alliance Badges', 'World of Warcraft', 'Twitch Gaming', 2, [['e2e-horde1', 1]]),
+    subCampaign('e2e-clixmas', 'Clixmas', 'Special Events', 'Twitch Gaming', 3, [['e2e-clix1', 0, 180]]),
+    subCampaign('e2e-tga', 'The Game Awards 2026', 'The Game Awards', 'Twitch Gaming', 2, [['e2e-tga1', 0, 30]]),
   ] }, rewardCampaignsAvailableToUser: [] } };
   assert.equal(await sw.evaluate(() => self.__earnedAsks ?? 0), 0, 'earned rewards not asked with no global sub badge listed');
   // NOTE: matched by name against the real GlobalBadges answer, as acceptCapture does (2026-11-29)
   const globalsFx = loadFixture(root, 'global-badges-2026-11-29.json');
+  globalsFx.data.badges.push(...loadFixture(root, 'event-badges-2026-12-10.json').globalBadges.data.badges);
   await popup.evaluate(async ([item, globals]) => {
     const { parseDirectory, parseGlobalBadges, matchGlobalBadges } = await import(chrome.runtime.getURL('lib/twitch.js'));
     const now = Date.now();
@@ -1430,6 +1433,14 @@ try {
     ['OSRS Hardcore Worlds', 'Old School RuneScape', 'Subscribe or gift a sub'],
     ['DOOM: The Dark Ages', 'DOOM: The Dark Ages Badge', 'Subscribe or gift a sub'],
   ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s, the watch drop and the earned Horde left out; DOOM\'s badge found by name');
+  await popup.waitForFunction(() => /Clixmas/.test(document.getElementById('unearned-list').textContent));
+  const eventRows = await popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => ({ name: r.querySelector('.strong').textContent, badge: !!r.querySelector('.art'), src: r.querySelector('summary img')?.getAttribute('src') ?? null })).filter((r) => /Clixmas|Game Awards/.test(r.name)));
+  assert.deepEqual(eventRows, [
+    { name: 'The Game Awards 2026', badge: false, src: 'https://static-cdn.jtvnw.net/ttv-boxart/e2e-tga-120x160.jpg' },
+    { name: 'Clixmas', badge: true, src: 'https://static-cdn.jtvnw.net/badges/v1/0ae5be58-e857-48be-bcba-79237374eee1/3' },
+  ],'an event badge found by name shows its icon; one with no badge keeps the category picture');
+  await popup.locator('#unearned-list .dir-row', { hasText: 'Clixmas' }).scrollIntoViewIfNeeded();
+  await popup.locator('#unearned-list').screenshot({ path: new URL('../dist/badges-tab-event-badge-icon.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1') });
   const globalArt = await popup.$$eval('#sub-list .sub-card', (list) => list.slice(0, 2).map((c) => c.querySelector('.art img')?.getAttribute('src') ?? null));
   assert.equal(globalArt[1], 'https://static-cdn.jtvnw.net/badges/v1/80e404b7-673b-4ca8-ab69-1779f9685eec/3');
   const pills = await popup.$$eval('#sub-list .sub-card .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title), getComputedStyle(p).backgroundColor]));

@@ -201,7 +201,6 @@ function whereText(c) {
 }
 
 const endsLine = (endAt, now) => endsText(endAt, now).replace(/^e/, 'E');
-const KIND_ORDER = ['missing', 'unseen', 'unknown'];
 // NOTE: Infinity - Infinity is NaN, which falls through to the next key, seen 2026-11-24
 const byEnd = (a, b) => (a.endAt ?? Infinity) - (b.endAt ?? Infinity) || String(a.name).localeCompare(String(b.name));
 const bySlack = (a, b) => (a.slack ?? Infinity) - (b.slack ?? Infinity) || byEnd(a, b);
@@ -255,18 +254,20 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
     const isDrop = c.kind === 'drop';
     const browse = isDrop && c.game ? categoryUrl(c.game) : null;
     const info = httpsOr(c.linkUrl);
+    // NOTE: only a watch-only campaign's exact-name badge (twitch.js matchGlobalBadges); a mixed one's c.badge is its sub badge. seen 2026-12-10
+    const named = isDrop && !c.subDrops && c.badge?.name && Array.isArray(c.badge.art) && c.badge.art.length === 1 ? httpsOr(c.badge.art[0]) : null;
     out.push({
       id: c.id,
-      name: c.name,
-      campaign: isDrop && c.game && c.game !== c.name ? c.game : '',
-      art: httpsOr(c.art),
-      badgeArt: false,
+      name: named ? c.badge.name : c.name,
+      campaign: isDrop && c.game && c.game !== (named ? c.badge.name : c.name) ? c.game : '',
+      art: named || httpsOr(c.art),
+      badgeArt: Boolean(named),
       endAt: c.endAt ?? null,
       ends: endsLine(c.endAt, now),
       left: c.endAt != null ? timeLeft(c.endAt, now) : '',
       urgency: c.endAt != null ? urgency(c.endAt, now) : '',
       kind: 'unseen',
-      status: 'Open a channel in it to see its badges',
+      status: named ? '' : 'Open a channel in it to see its badges',
       missing: [],
       more: isDrop && !!c.subs,
       // NOTE: not a reward campaign's minutes; it does not say if it repeats (GTAVI's six days read as 1h), seen 2026-12-01
@@ -281,9 +282,7 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
   const next = out.filter((r) => r.kind === 'missing' && r.able && r.slack != null).sort(bySlack)[0];
   // NOTE: slack and able stay out of the rows: slack changes with the clock and the panel redraws on change, seen 2026-11-24
   return out
-    .sort((a, b) => Number(b === next) - Number(a === next)
-      || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)
-      || (a.kind === 'missing' ? Number(a.late) - Number(b.late) || bySlack(a, b) : byEnd(a, b)))
+    .sort((a, b) => Number(a.late) - Number(b.late) || byEnd(a, b))
     .map((r) => {
       const { slack, able, ...shown } = r;
       return { ...shown, next: r === next };
@@ -362,7 +361,7 @@ export function earnedDue(directory, askedAt, now, every = EARNED_EVERY_MS) {
  * channel page; state.subSeen, from the reward inventory; state.subEarned, Inventory's earned rewards),
  * and owned (a BADGE in the owned list).
  * Anything unknown stays listed. open: an open live channel that runs the campaign, the only place a
- * channel is known from, since none is stored. Fewest subs first, then soonest end.
+ * channel is known from, since none is stored. Soonest end first, then fewest subs.
  */
 export function subBadges({ state, seen, claimed, directory }, now) {
   const done = new Set(objects(claimed).filter((x) => now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`));
@@ -429,7 +428,7 @@ export function subBadges({ state, seen, claimed, directory }, now) {
     });
   }
   return out
-    .sort((a, b) => a.subs - b.subs || byEnd(a, b))
+    .sort((a, b) => (a.endAt ?? Infinity) - (b.endAt ?? Infinity) || a.subs - b.subs || String(a.name).localeCompare(String(b.name)))
     .map(({ subs, endAt, ...shown }) => ({ ...shown, left: timeLeft(endAt, now), ends: endsText(endAt, now), urgency: urgency(endAt, now) }));
 }
 
