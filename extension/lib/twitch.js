@@ -1055,7 +1055,10 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
   return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()] };
 }
 
-const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+/** A Twitch Gaming drop campaign with watch time and no sub drop: its badge can be named from GlobalBadges. */
+export const watchOnlyOf = (c) => c?.kind === 'drop' && c.owner === GLOBAL_BADGE_OWNER && c.minutes > 0 && !c.subDrops;
+
+const slug = (s) =>s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /**
  * The sitewide list with each sub campaign's badge guessed by name (2026-11-29), since no
@@ -1075,6 +1078,11 @@ export function matchGlobalBadges(directory, badges) {
   }
   const find = (title) => byTitle.get(title.trim().toLowerCase());
   const campaigns = directory.campaigns.map((c) => {
+    // NOTE: a watch-only campaign whose channel signed-out lookups cannot reach (Clixmas: Clix's own channel, not the category, 2026-12-10) is matched on its exact name only; no "Badge" trimming, no "and" split.
+    if (watchOnlyOf(c) && typeof c.name === 'string') {
+      const exact = find(c.name);
+      return exact ? { ...c, badge: { name: exact.title, art: [exact.art] } } : c;
+    }
     if (!c?.subDrops || typeof c.name !== 'string') return c;
     const bare = c.name.replace(/\s+badges?$/i, '');
     const one = find(c.name) || find(bare);

@@ -1,0 +1,58 @@
+{
+  "_comment": "Real signed-out answers captured 2026-12-10, no token. globalBadges: GlobalBadges cut to the Clixmas, Santa Clix and Game Awards 2023 entries. gameAwardsChannel: ChannelDropsCampaigns for a live The Game Awards channel (its one reward is an EMOTE). clixChannel: ChannelDropsCampaigns for Clix's own channel while offline (null, so the campaign cannot be reached through a category). specialEventsChannel: ChannelDropsCampaigns for ten live Special Events channels held Pokemon Holiday Collection and a creator badge, never Clixmas.",
+  "globalBadges": {
+    "data": {
+      "badges": [
+        { "id": "Y2xpeG1hczsxOw==", "setID": "clixmas", "version": "1", "title": "Clixmas", "imageURL": "https://static-cdn.jtvnw.net/badges/v1/0ae5be58-e857-48be-bcba-79237374eee1/3" },
+        { "id": "c2FudGEtY2xpeDsxOw==", "setID": "santa-clix", "version": "1", "title": "Santa Clix", "imageURL": "https://static-cdn.jtvnw.net/badges/v1/094fe97c-a0ae-4028-b172-4a843c02794b/3" },
+        { "id": "dGhlLWdhbWUtYXdhcmRzLTIwMjM7MTs=", "setID": "the-game-awards-2023", "version": "1", "title": "The Game Awards 2023", "imageURL": "https://static-cdn.jtvnw.net/badges/v1/10cf46de-61e7-4a42-807a-7898408ce352/3" }
+      ]
+    }
+  },
+  "gameAwardsChannel": {
+    "data": {
+      "channelDropCampaigns": [
+        {
+          "id": "a24c3efc-1e4c-421a-9daa-f5ab97695e97",
+          "name": "The Game Awards 2026",
+          "brandName": "",
+          "detailsURL": "https://help.twitch.tv/s/article/how-to-use-emotes",
+          "startAt": "2026-12-10T06:00:00Z",
+          "endAt": "2026-12-12T07:59:59.999Z",
+          "imageURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/CAMPAIGN/0c310bc4-e420-4a91-a15d-97844e90c1f7.gif",
+          "hasViewerDismissedHighlight": false,
+          "isPermanentlyDismissible": false,
+          "game": { "id": "1879354110", "name": "The Game Awards", "__typename": "Game" },
+          "rewardGroups": [
+            {
+              "id": "ef65891b-f270-11f1-9dea-0a58a9feac02",
+              "name": "TGA2026 Emote",
+              "progressCriteria": {
+                "requirementType": "WATCH",
+                "requirements": { "minutesWatched": 30, "subs": null, "turboSubs": null, "__typename": "DropsUnlockRequirement" },
+                "isRepeatable": false,
+                "isAutoProgressable": true,
+                "repeatableConfig": null,
+                "channels": null,
+                "categories": [{ "id": "1879354110", "displayName": "The Game Awards", "__typename": "Game" }],
+                "__typename": "DropsProgressCriteria"
+              },
+              "rewards": [
+                {
+                  "id": "0a7c212a-f271-11f1-9b43-0a58a9feac02",
+                  "name": "TGA2026 Emote",
+                  "thumbnailURL": "https://static-cdn.jtvnw.net/twitch-quests-assets/REWARD/4d4e0376-5f22-408c-90ac-02e3a76fe8a6.gif",
+                  "distributionType": "EMOTE",
+                  "__typename": "DropsReward"
+                }
+              ],
+              "__typename": "DropsRewardGroup"
+            }
+          ],
+          "__typename": "DropsCampaign"
+        }
+      ]
+    }
+  },
+  "clixChannel": { "data": { "channelDropCampaigns": null } }
+}

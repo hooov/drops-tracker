@@ -722,7 +722,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       if (r.status === 'Not earned yet' && r.watch) {
         text.append(el('p', 'sub', r.watch));
       } else {
-        text.append(el('p', 'sub', r.status));
+        if (r.status) text.append(el('p', 'sub', r.status));
         if (r.watch) text.append(el('p', 'sub', r.watch));
       }
       if (r.late) text.append(el('p', 'sub warn', 'Cannot finish before it ends'));
