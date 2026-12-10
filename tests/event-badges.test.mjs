@@ -39,6 +39,12 @@ test('Clixmas shows its own badge from GlobalBadges; the Game Awards, with no ba
   assert.equal(tga.status, 'Open a channel in it to see its badges');
 });
 
+test('a title shared by several different badges is not guessed', () => {
+  const shared = parseGlobalBadges({ data: { badges: [1, 2, 3].map((n) => ({ setID: `duelyst_${n}`, version: '1', title: 'Duelyst', imageURL: `https://static-cdn.jtvnw.net/badges/v1/d${n}/3` })) } });
+  const matched = matchGlobalBadges({ campaigns: [listed('Duelyst', 'Duelyst', 60, '2026-12-13T23:29:00Z')] }, shared);
+  assert.equal(matched.campaigns[0].badge, undefined);
+});
+
 test('no guessing: only an exact name, never another year, a trimmed name, another owner or a campaign that also asks for subs', () => {
   const dir = { campaigns: [
     listed('The Game Awards 2024', 'The Game Awards', 30, '2026-12-12T07:59:59Z'),

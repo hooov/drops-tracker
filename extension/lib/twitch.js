@@ -1058,7 +1058,7 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
 /** A Twitch Gaming drop campaign with watch time and no sub drop: its badge can be named from GlobalBadges. */
 export const watchOnlyOf = (c) => c?.kind === 'drop' && c.owner === GLOBAL_BADGE_OWNER && c.minutes > 0 && !c.subDrops;
 
-const slug = (s) =>s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /**
  * The sitewide list with each sub campaign's badge guessed by name (2026-11-29), since no
@@ -1071,16 +1071,18 @@ const slug = (s) =>s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/
 export function matchGlobalBadges(directory, badges) {
   if (!Array.isArray(directory?.campaigns) || !Array.isArray(badges) || !badges.length) return directory;
   const byTitle = new Map();
+  const titled = new Map();
   for (const b of badges) {
     const key = b.title.toLowerCase();
+    titled.set(key, (titled.get(key) || 0) + 1);
     const old = byTitle.get(key);
     if (!old || (old.setID !== slug(b.title) && b.setID === slug(b.title))) byTitle.set(key, b);
   }
   const find = (title) => byTitle.get(title.trim().toLowerCase());
   const campaigns = directory.campaigns.map((c) => {
-    // NOTE: a watch-only campaign whose channel signed-out lookups cannot reach (Clixmas: Clix's own channel, not the category, 2026-12-10) is matched on its exact name only; no "Badge" trimming, no "and" split.
+    // NOTE: a watch-only campaign whose channel signed-out lookups cannot reach (Clixmas: Clix's own channel, not the category, 2026-12-10) is matched on its exact name only, and only when one badge has that title: 16 of 639 titles are shared (Duelyst has seven), where a pick would be a guess. No "Badge" trimming, no "and" split.
     if (watchOnlyOf(c) && typeof c.name === 'string') {
-      const exact = find(c.name);
+      const exact = titled.get(c.name.trim().toLowerCase()) === 1 ? find(c.name) : null;
       return exact ? { ...c, badge: { name: exact.title, art: [exact.art] } } : c;
     }
     if (!c?.subDrops || typeof c.name !== 'string') return c;
