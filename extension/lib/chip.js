@@ -45,7 +45,7 @@ export function channelDrops(state, login, { pending = false } = {}) {
   const everything = { drops: [...active.filter((d) => !reached(d)), ...active.filter(reached)], from: null };
   if (!Array.isArray(streams) || streams.some((s) => !Array.isArray(s.campaignIds))) return everything;
   const listed = (list) => active.filter((d) => list.some((s) => s.campaignIds.includes(d.campaignId)));
-  // NOTE: Twitch can keep an earned drop in Inventory for days (Gold Recap, 2940 of 20); it is not something a channel can earn, so alone it counts as none and beside others it goes last, seen 2026-12-10
+  // NOTE: Twitch can keep a reached drop in Inventory for days (Gold Recap, 2940 of 20, done for today, not earned for good); it is not something a channel can earn, so alone it counts as none and beside others it goes last, seen 2026-12-10
   const on = (list) => {
     const all = listed(list);
     const toEarn = all.filter((d) => !reached(d));
@@ -137,7 +137,8 @@ function chipViewOf(state, now, login) {
   if (!state) return { tone: 'idle', text: 'Drops', pct: null, title: 'Drops Tracker is starting' };
   // NOTE: while Twitch credits an unlisted drop, another listed drop's progress would read as what is rising, seen 2026-11-19
   const cc = state.creditedCampaign;
-  const elsewhere = state.verdict?.code === 'earning' && cc && !(state.active || []).some((d) => d.campaignId === cc);
+  // NOTE: a drop done for today is listed (resting), so it is not an unlisted credit, seen 2026-12-10.
+  const elsewhere = state.verdict?.code === 'earning' && cc && !(state.active || []).some((d) => d.campaignId === cc) && !(state.resting || []).some((d) => d.campaignId === cc);
   const shown = channelDrops(state, login);
   const top = elsewhere ? undefined : (shown.also ?? shown).drops[0];
   const pct = top ? top.pct : null;

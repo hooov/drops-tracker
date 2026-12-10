@@ -13,7 +13,8 @@ const camp = (id, minutes, required) => ({
   id, name: id, status: 'ACTIVE', endAt: END,
   timeBasedDrops: [{ id: `${id}-drop`, name: `${id} reward`, requiredMinutesWatched: required, self: { currentMinutesWatched: minutes, isClaimed: false, hasPreconditionsMet: true } }],
 });
-const chan = (login, campaigns) => ({ id: login, login, displayName: login, live: true, campaigns });
+// NOTE: the once-only rule: Gold Recap repeats on two days, but these drops are earned for good, so a running total over the requirement is earned (day-repeat.test.mjs has the repeating case), seen 2026-12-10
+const chan = (login, campaigns) => ({ id: login, login, displayName: login, live: true, campaigns, repeats: Object.fromEntries(campaigns.map((c) => [`${c.id}-drop`, { times: 1, reset: null }])) });
 const session = (login, id, minutes, required) => ({ login, displayName: login, dropId: `${id}-drop`, minutes, required });
 
 function runEchoInFrontDeltaBehind(polls, echoCampaigns, answersAt) {
