@@ -19,6 +19,8 @@ const watch = (id, minutes, required, endAt = LATER) => ({
 const BADGE = { id: 'badge', name: 'Loyalty badge', channelOwned: true, endAt: LATER, benefitIds: ['loyalty-benefit'], watchDrops: [{ id: 'badge-drop', name: 'loyalty', required: 360 }] };
 const chan = (login, campaigns) => ({
   id: login, login, displayName: login, live: true, campaigns,
+  // NOTE: once-only rule for every watch drop here, so a total over the requirement is earned for good, as these tests mean; repeating drops are in day-repeat.test.mjs, seen 2026-12-10
+  repeats: Object.fromEntries(campaigns.flatMap((c) => (c.watchDrops || []).map((d) => [d.id, { times: 1, reset: null }]))),
   badges: campaigns.filter((c) => c.channelOwned).map((c) => ({ id: c.id, name: c.name, endAt: c.endAt, drops: c.watchDrops.map((d) => ({ ...d, subs: 0 })) })),
 });
 const stream = (channel, i, tabId) => ({ tabId, login: channel.login, channel, tab: {}, player: player(i) });
@@ -157,9 +159,9 @@ test('the minute that completes a drop is not called wasted', () => {
   assert.equal(s.verdict.code, 'earning');
 });
 
-// NOTE: a 20-minute drop with no instance ID stayed listed at 234 of 20 beside a flat 37 of 60, seen 2026-12-08.
+// NOTE: a 20-minute drop with no instance ID stayed listed at 234 of 20 beside a flat 37 of 60; this channel carries the once-only rule, so it reads earned (a several-day drop would rest instead), seen 2026-12-08.
 function listedPastRun(from, polls) {
-  const kilo = chan('kilo', [{ id: 'recap' }]);
+  const kilo = { ...chan('kilo', [{ id: 'recap' }]), repeats: { 'recap-drop': { times: 1, reset: null } } };
   const india = chan('india', [{ id: 'rivals' }]);
   let s;
   for (let i = 0; i < polls; i++) {

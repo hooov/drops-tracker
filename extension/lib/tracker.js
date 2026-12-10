@@ -1,5 +1,6 @@
 import { PLAYER_STATES, RATE_MIN_MINUTES, MAX_REWARD_GROUPS, verdictTone, TONE_COLORS } from './states.js';
 import { span } from './directory.js';
+import { judgeRepeats } from './repeats.js';
 
 export { RATE_MIN_MINUTES };
 
@@ -178,7 +179,7 @@ export function wastedCredit(session, active, streams, risen, running, names = n
   if (active.some((d) => d.id !== session.dropId && (risen.has(d.id) || d.held) && channelCampaigns.includes(d.campaignId))) return null;
   const drop = active.find((d) => d.id === session.dropId);
   // NOTE: over the requirement, not at it: the minute reaching it earns the drop; 30 of 30 was flagged as waste, seen 2026-11-14.
-  // NOTE: still listed at its requirement counts too. Inventory kept Gold Recap at 234 of 20 while an open tab sat flat, seen 2026-12-08.
+  // NOTE: still listed at its requirement counts too. Inventory kept a several-day drop (Gold Recap) at 234 of 20 after day one while an open tab sat flat; judgeRepeats now rests it, seen 2026-12-08.
   const earned = (!drop || drop.remaining <= 0) && session.required > 0 && session.minutes > session.required;
   if (!earned && !drop?.atRisk) return null;
   const channel = session.displayName || session.login;
@@ -206,7 +207,8 @@ export function wastedView(w, session, active, streams) {
   const at = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   let message;
   if (w.reason === 'too_late') message = `Twitch is crediting ${w.channel}, but ${w.name} cannot finish before its campaign ends.${fix}`;
-  else if (alt) message = `${w.channel}'s ${w.name} is already earned, but Twitch is still crediting it, so these minutes do nothing.${fix}`;
+  // NOTE: a drop earned for today is not earned for good; it opens again, so the wording must not say "already earned", seen 2026-12-10.
+  else if (alt) message = `${w.channel}'s ${w.name} is ${w.opens != null ? 'earned for today' : 'already earned'}, but Twitch is still crediting it, so these minutes do nothing.${fix}`;
   // NOTE: "opens" matches the My Drops card wording; three wordings for one time read as different things, seen 2026-11-23.
   else if (w.opens != null) message = `${w.name} is earned for today. The next one opens at ${at(w.opens)}.`;
   else message = `${w.name} is already earned, and nothing else open can earn right now.`;
@@ -755,6 +757,7 @@ function forgetAccount(s) {
   s.rewardsCounting = [];
   s.rewardsDone = [];
   s.unplacedBadges = [];
+  s.repeats = {};
 }
 
 /** (previous state, observation, time) -> next state; obs is `{ error }` or `{ campaigns, rewards, session, streams }`. */
@@ -801,21 +804,36 @@ export function update(prev, obs, now) {
   const leftNear = new Set(s.leftBadges.filter((x) => x.required - x.minutes <= LEFT_NEAR_MINUTES).map((x) => x.id));
   const fromRewards = rewardCampaigns(obs.streams || [], inventoryIds0, s.rewardInv?.groups, obs.sessions, now, Array.isArray(obs.rewardGroups), obs.dayRewards);
   const fromSessions = sessionCampaigns(obs.streams || [], new Set([...inventoryIds0, ...fromRewards.map((c) => c.id)]), obs.sessions, s.rewards, s.drops, now);
-  const allCampaigns = [...obs.campaigns, ...fromRewards, ...fromSessions];
+  // NOTE: bound: REPEATS_MAX records, cleared with the account; Inventory's running total says nothing of which day a repeating drop is on, seen 2026-12-10.
+  const days = judgeRepeats({
+    campaigns: obs.campaigns,
+    streams: obs.streams || [],
+    readings: obs.repeatProgress,
+    groups: s.rewardInv?.groups,
+    groupsAt: s.rewardInv?.at,
+    claimed: new Set((Array.isArray(obs.claimedGroups) ? obs.claimedGroups : []).filter((x) => x?.campaignId && x.groupId && now < x.endAt).map((x) => `${x.campaignId}/${x.groupId}`)),
+    prev: s.repeats,
+    now,
+    gapMs: GAP_MS,
+  });
+  s.repeats = days.records;
+  const allCampaigns = [...days.campaigns, ...fromRewards, ...fromSessions];
   const { active, unclaimed } = summarize(allCampaigns, now);
   const blocked = blockedCampaigns(allCampaigns, now);
-  s.pending = pendingDrops(fromSessions, now);
-  s.resting = restingDrops(fromRewards, now);
+  s.pending = pendingDrops([...fromSessions, ...days.unreadable], now);
+  s.resting = restingDrops([...fromRewards, ...days.rest], now);
+  const sessionGroups = { ...s.rewardInv, groups: [...days.pseudo, ...(s.rewardInv?.groups || [])] };
   const listedIds = new Set([...active, ...unclaimed, ...s.pending, ...s.resting].map((d) => d.id));
   const openIds = openInInventory(obs.campaigns);
   s.leftDrops = leftDrops(s.leftDrops, s.nearDone, openIds, listedIds, now);
   for (const x of s.leftDrops) leftNear.add(x.id);
-  s.nearDone = nearDrops(s.nearDone, active, inventoryIds0, openIds, listedIds, now);
+  // NOTE: a drop with days left leaving Inventory is not "likely earned"; the next day opens later, seen 2026-12-10.
+  s.nearDone = nearDrops(s.nearDone, active.filter((d) => !days.repeating.has(d.id)), inventoryIds0, openIds, listedIds, now);
   const pending = new Map();
   for (const d of s.pending) if (!pending.has(d.campaignId)) pending.set(d.campaignId, d);
   const known = obs.sessions || (obs.session ? [obs.session] : []);
 
-  const sessionOnly = new Set([...fromSessions, ...fromRewards].flatMap((c) => c.timeBasedDrops.flatMap((d) => [d.id, `${d.id}:total`])));
+  const sessionOnly = new Set([...fromSessions, ...fromRewards, ...days.rest, ...days.unreadable, ...days.counting].flatMap((c) => c.timeBasedDrops.flatMap((d) => [d.id, `${d.id}:total`])));
   const { peaks, added, risen } = trackMinutes(s.drops, allCampaigns, known, firstGoodPoll, sessionOnly, now);
   // NOTE: bound: the marks stay within DROPS_MAX, or as many as Twitch currently reports, seen 2026-11-07
   s.drops = peaks;
@@ -881,7 +899,7 @@ export function update(prev, obs, now) {
     const { state: playerState, keepReading } = classifyPlayer(st, rec, now);
     const notStarted = [];
     const unproven = [];
-    const listedState = classifyChannel(st, active, inventoryIds, s.rewards, blocked, pending, new Set(fromRewards.map((c) => c.id)), leftNear, notStarted, claimed, unproven);
+    const listedState = classifyChannel(st, active, inventoryIds, s.rewards, blocked, pending, new Set([...fromRewards, ...days.rest].map((c) => c.id)), leftNear, notStarted, claimed, unproven);
     const place = placedHere.get(st.tabId);
     const channelState = place && PLACEABLE.has(listedState) ? (judged(place.dropId) ? 'eligible' : 'reward') : listedState;
     if (channelState === 'unstarted') {
@@ -989,7 +1007,9 @@ export function update(prev, obs, now) {
   };
   // NOTE: a tab able to earn for under a minute is not watched unless credit landed; its first check is a baseline, and a red square a second after opening read as a lost minute, seen 2026-11-23.
   const settled = (st) => now - Math.max(st.ableSince ?? st.since ?? 0, s.resumeAt ?? 0) >= FULL_MINUTE_MS;
-  const watching = candidates.some((st) => !heldOnly(st) && (gained || settled(st)));
+  // NOTE: minutes Twitch credits to a drop done for today are watched minutes that count for nothing; without them the rate line was empty, seen 2026-12-10.
+  const restingTabs = streams.some((st) => st.credited && st.playerState === 'playing' && st.campaignIds?.some((id) => days.rest.some((c) => c.id === id)));
+  const watching = candidates.some((st) => !heldOnly(st) && (gained || settled(st))) || (gained && restingTabs);
   const last = s.timeline[s.timeline.length - 1];
   if (last && last.m === bucket) {
     last.g = last.g || gained;
@@ -1045,7 +1065,7 @@ export function update(prev, obs, now) {
   if (s.lastGainAt != null && now - s.lastGainAt < limit && s.closedAt == null && !justDone) {
     const slow = ownRate.watched >= RATE_MIN_MINUTES && ownRate.counted / ownRate.watched < SLOW_BELOW;
     // NOTE: kept only while the same channel is credited and its tab open; after closing it the old warning kept saying to close it, seen 2026-11-14.
-    const keep = prev?.verdict?.code === 'earning' && prev.verdict.wasted && session
+    const keep = !obs.accountChanged && prev?.verdict?.code === 'earning' && prev.verdict.wasted && session
       && streams.some((st) => st.login === session.login)
       && (prev.verdict.channel ?? null) === (session.displayName || null);
     const wasted = risen.size
@@ -1053,11 +1073,11 @@ export function update(prev, obs, now) {
         ...(s.pending || []).filter((d) => d.runningTotal).map((d) => d.id),
         // NOTE: only active drops are exempt; an earned reward drop leaves the list, so its running total rising really is wasted, seen 2026-11-19.
         ...s.active.filter((d) => d.unjudged).map((d) => d.id),
-        ...openWindowUnknown(session, s.rewardInv, now, s.drops),
+        ...openWindowUnknown(session, sessionGroups, now, s.drops),
       ]), new Map([
         ...Object.entries(s.drops).filter(([, rec]) => rec?.name).map(([id, rec]) => [id.replace(/:total$/, ''), rec.name]),
         ...allCampaigns.flatMap((c) => (c.timeBasedDrops || []).map((d) => [d.id, d.benefitEdges?.[0]?.benefit?.name || d.name])),
-      ]), nextStart(session, s.rewardInv, now))
+      ]), nextStart(session, sessionGroups, now))
       // NOTE: a judgement saved by v0.1.8 or older has no name to rebuild from and is kept as it was.
       : keep ? (prev.verdict.wasted.name ? wastedView(prev.verdict.wasted, session, s.active, streams) : prev.verdict.wasted) : null;
     s.verdict = { code: 'earning', channel: session?.displayName || null, slow, wasted, ...(slow ? { rate: ownRate } : {}) };
@@ -1079,7 +1099,7 @@ export function update(prev, obs, now) {
       ? `${st.displayName}: Twitch says today's reward is earned. The next one opens ${st.rewardOpens - now < 86400000 ? `at ${at(st.rewardOpens)}` : `on ${new Date(st.rewardOpens).toLocaleDateString([], { month: 'short', day: 'numeric' })}`}.`
       : shown
         ? `${st.displayName}'s ${shown.name}: ${Math.min(shown.minutes, shown.required)} of ${shown.required} minutes, as Twitch reports it.`
-        : `Progress for ${st.displayName}'s ${total?.name || 'reward'} could not be read. Twitch's Drops page shows it.`;
+        : `Progress for ${st.displayName}'s ${total?.name || 'reward'} could not be read. The Drops panel in ${st.displayName}'s chat shows it.`;
     s.verdict = { code: 'idle', hasStreams: true, reward: true, message };
   } else if (!candidates.length && streams.some((st) => ['unstarted', 'reward_unproven', 'badge_unseen', 'blocked'].includes(st.channelState))) {
     // NOTE: the tab in front gets its own grace and name, not a background tab's; "may need your game account linked" named the wrong channel, seen 2026-11-22.

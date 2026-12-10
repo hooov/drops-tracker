@@ -50,7 +50,7 @@ test('reward campaign: a running total is not shown as progress, and the final r
   assert.equal(s.verdict.reward, true);
   assert.notEqual(s.verdict.limited, true);
   assert.equal(warning(s, T0 + 8 * MIN), null, 'no pill, no notification');
-  assert.match(s.verdict.message, /^Progress for Echo's GTA DVD Chest could not be read\. Twitch's Drops page shows it\.$/);
+  assert.match(s.verdict.message, /^Progress for Echo's GTA DVD Chest could not be read\. The Drops panel in Echo's chat shows it\.$/);
   assert.equal(verdictText(s, T0 + 8 * MIN)[0], 'Reward campaign');
 });
 

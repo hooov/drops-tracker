@@ -16,7 +16,7 @@ function campaigns(minutes = 195) {
   c[1].timeBasedDrops[0].self.currentMinutesWatched = minutes;
   return c;
 }
-const alpha = { id: '10000001', login: 'alphatv', displayName: 'AlphaTV', live: true, campaigns: [{ id: fx.campaigns[1].id, name: 'x', benefitIds: ['b'] }] };
+const alpha = { id: '10000001', login: 'alphatv', displayName: 'AlphaTV', live: true, campaigns: [{ id: fx.campaigns[1].id, name: 'x', benefitIds: ['b'] }], repeats: { [POUCH]: { times: 1, reset: null } } };
 const bravo = { id: '10000002', login: 'bravo', displayName: 'Bravo', live: true, campaigns: [] };
 const stream = (tabId, channel, t, over = {}) => ({
   tabId,

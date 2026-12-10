@@ -209,7 +209,7 @@ export function streamRows(state) {
     if (credited(s) && minutesRising) {
       const w = state.verdict.wasted;
       // NOTE: amber only when another tab can earn, the headline's rule, seen 2026-11-20.
-      if (w?.reason === 'earned') return { ...s, label: w.opens != null && !w.actionable ? 'Done for today' : 'Already earned', tone: w.actionable ? 'warn' : '' };
+      if (w?.reason === 'earned') return { ...s, label: w.opens != null ? 'Done for today' : 'Already earned', tone: w.actionable ? 'warn' : '' };
       return { ...s, label: 'Earning', tone: 'ok' };
     }
     if (s.credited) return { ...s, label: 'Last credited', tone: '' };
@@ -226,7 +226,7 @@ export function rateText(state) {
   const base = `${r.counted} of the last ${r.watched} watched minutes counted`;
   const w = state.verdict?.code === 'earning' ? state.verdict.wasted : null;
   if (!w || !r.counted) return base;
-  return `${base}. The latest went to ${w.name}, ${w.reason === 'too_late' ? 'which cannot finish in time' : 'already earned'}.`;
+  return `${base}. The latest went to ${w.name}, ${w.reason === 'too_late' ? 'which cannot finish in time' : w.opens != null ? 'done for today' : 'already earned'}.`;
 }
 
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

@@ -159,7 +159,10 @@ not claimed: finished and not started look the same. Headline "Cannot tell if fi
 same grace as `unstarted`, grey, no warning, no toolbar mark; `unprovenReward` on the stream names
 the campaign. `unstarted` on the same channel wins. A reward campaign counts as finished when every
 watch group is owned or in storage `claimedGroups` (at most `MAX_CLAIMED_GROUPS`, dropped when the
-campaign ends), which `parseClaimedGroups()` fills from the channel page's
+campaign ends; a repeating drop's day is separate: storage `repeatProgress` from `parseRepeatProgress()`
+at most `MAX_REPEAT_GROUPS`, replaced per group, cleared with the account, and `state.repeats`, at most
+`REPEATS_MAX` records of `judgeRepeats()`: rule, newest reading, the total at it, the base after its
+window ended, cleared in `forgetAccount`), which `parseClaimedGroups()` fills from the channel page's
 `DropChannelCampaignsProgress` answer (`page-hook.js`): CLAIMED with every repeat granted. A fresh
 answer replaces its own groups, so a flag it no longer supports (another account) goes; one with an
 error changes nothing. Checked last, so minutes or an in-progress reading win over a flag.

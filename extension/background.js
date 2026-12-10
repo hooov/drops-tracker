@@ -1,4 +1,4 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, watchOnlyOf, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, loginPrint, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, parseRepeatProgress, mergeRepeatProgress, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, watchOnlyOf, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
@@ -201,7 +201,7 @@ async function observe(prev) {
   const tabs = await readStreams();
   const relevant = tabs.filter((t) => t.login || (t.player?.hasVideo && !t.player.paused));
   try {
-    const { hashes, dayRewards, claimedGroups, directory } = await chrome.storage.local.get(['hashes', 'dayRewards', 'claimedGroups', 'directory']);
+    const { hashes, dayRewards, claimedGroups, repeatProgress, directory } = await chrome.storage.local.get(['hashes', 'dayRewards', 'claimedGroups', 'repeatProgress', 'directory']);
     const askRewards = rewardsDue(prev, Date.now());
     const askEarned = earnedDue(directory, earnedAskedAt, Date.now(), earnedWanted ? EARNED_OPEN_MS : EARNED_EVERY_MS);
     const snap = await fetchSnapshot(cookie.value, relevant.map((t) => t.login).filter(Boolean), fetch, hashes ?? {}, { askRewards, askEarned });
@@ -224,6 +224,8 @@ async function observe(prev) {
       seenSubBadges: snap.seenSubBadges,
       dayRewards: Array.isArray(dayRewards) ? dayRewards : [],
       claimedGroups: Array.isArray(claimedGroups) ? claimedGroups : [],
+      // NOTE: the last account's days must not be read for this one; they are cleared after the poll that saw the change, seen 2026-12-10
+      repeatProgress: Array.isArray(repeatProgress) && !login.accountChanged ? repeatProgress : [],
       streams: relevant.map((t) => ({ ...t, channel: t.login ? snap.channels[t.login] : null })),
     };
   } catch (e) {
@@ -407,6 +409,7 @@ async function pollOnce() {
   const forget = obs.accountChanged || (next.verdict.code === 'signed_out' && prev?.verdict?.code !== 'signed_out');
   // WARNING: after saving the state: a worker stopped in between sees the account change again and clears again, seen 2026-11-24
   await rememberSubs(obs.seenSubBadges, null, forget).catch(() => {});
+  if (forget) await (dayRewardWrites = dayRewardWrites.then(() => chrome.storage.local.remove('repeatProgress')).catch(() => {}));
   const prefs = normalize((await chrome.storage.local.get('settings')).settings);
   await paintBadge(next, prefs);
   // WARNING: before anything slow: saving above has already marked these as sent, seen 2026-11-07
@@ -466,17 +469,23 @@ let dayRewardWrites = Promise.resolve();
 function acceptDayRewards(item) {
   const parsed = parseDayRewards(item);
   const claims = parseClaimedGroups(item);
+  let repeats = null;
+  try {
+    repeats = parseRepeatProgress(item);
+  } catch {
+  }
   let subs = null;
   try {
     subs = parsePageSubBadges(item, Date.now());
   } catch {
   }
   if (subs?.badges.length || subs?.listed.length) rememberSubs(subs.badges, subs, false).catch(() => {});
-  if (!parsed?.length && !claims?.listed.length) return Promise.resolve(false);
+  if (!parsed?.length && !claims?.listed.length && !repeats?.length) return Promise.resolve(false);
   dayRewardWrites = dayRewardWrites.then(async () => {
-    const stored = await chrome.storage.local.get(['dayRewards', 'claimedGroups']);
-    // NOTE: bound: MAX_DAY_GROUPS and MAX_CLAIMED_GROUPS, enforced by the merges, seen 2026-11-23
+    const stored = await chrome.storage.local.get(['dayRewards', 'claimedGroups', 'repeatProgress']);
+    // NOTE: bound: MAX_DAY_GROUPS, MAX_CLAIMED_GROUPS and MAX_REPEAT_GROUPS, enforced by the merges, seen 2026-11-23
     await chrome.storage.local.set({
+      ...(repeats?.length ? { repeatProgress: mergeRepeatProgress(stored.repeatProgress, repeats, Date.now()) } : {}),
       ...(parsed?.length ? { dayRewards: mergeDayRewards(stored.dayRewards, parsed, Date.now()) } : {}),
       ...(claims?.listed.length ? { claimedGroups: mergeClaimedGroups(stored.claimedGroups, claims, Date.now()) } : {}),
     });

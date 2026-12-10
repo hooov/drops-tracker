@@ -434,6 +434,19 @@ function applyChannelCampaigns(channel, item, now, gameId) {
   if (failed) c.badgeLookupFailed = true;
   let undecided = false;
   const have = new Set([...c.badges, ...c.campaigns].map((x) => x.id));
+  // NOTE: read before the skip below: the highlight answer places Gold Recap, but only this list says it repeats (times 2, reset 86400); times 1 is once, null unreadable. A failed answer gives none. Bound: MAX_REPEAT_GROUPS. seen 2026-12-10
+  if (!failed) {
+    for (const x of list) {
+      if (!Array.isArray(x?.rewardGroups) || x.brandName === CREATOR_BADGE_BRAND || Date.parse(x.endAt) <= now) continue;
+      for (const g of x.rewardGroups) {
+        const crit = g?.progressCriteria;
+        if (typeof g?.id !== 'string' || crit?.requirementType !== 'WATCH' || !(crit.requirements?.minutesWatched > 0)) continue;
+        const rule = seenRepeats(crit);
+        c.repeats ||= {};
+        if (Object.keys(c.repeats).length < MAX_REPEAT_GROUPS) c.repeats[g.id] = { times: rule.times, reset: rule.reset ?? null };
+      }
+    }
+  }
   for (const x of list) {
     if (!x?.id || have.has(x.id) || !Array.isArray(x.rewardGroups)) continue;
     const badge = x.brandName === CREATOR_BADGE_BRAND;
@@ -801,6 +814,58 @@ export function mergeClaimedGroups(stored, parsed, now) {
     .filter((x) => now < x.endAt)
     .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
     .slice(-MAX_CLAIMED_GROUPS);
+}
+
+/** Repeating watch groups whose day is remembered (repeatProgress). */
+export const MAX_REPEAT_GROUPS = 100;
+
+/**
+ * Each repeating watch group's day from the DropChannelCampaignsProgress answer: the grants so far,
+ * the minutes counted in the open window, when it ends and when the next day opens. The only answer
+ * that carries them for a drop the reward inventory does not list (Annual Recap 2026's Gold Recap,
+ * measured 2026-12-10). Groups that repeat at most once, and any without a reading (self), are left
+ * out. null when unreadable or partly answered, which must change nothing. Bound: MAX_REPEAT_GROUPS.
+ */
+export function parseRepeatProgress(item) {
+  const list = item?.data?.channelDropCampaignsProgress;
+  if (!Array.isArray(list) || errorsOf(item).length) return null;
+  const out = [];
+  for (const c of list) {
+    const endAt = dateOrNull(c?.endAt);
+    if (typeof c?.id !== 'string' || !Array.isArray(c.rewardGroups) || c.brandName === CREATOR_BADGE_BRAND || endAt == null) continue;
+    for (const g of c.rewardGroups) {
+      const crit = g?.progressCriteria;
+      const times = crit?.repeatableConfig?.repeatableTimes;
+      const required = crit?.requirements?.minutesWatched;
+      if (typeof g?.id !== 'string' || crit?.requirementType !== 'WATCH' || !(times > 1) || !(required > 0) || !g.self) continue;
+      out.push({
+        campaignId: c.id,
+        id: g.id,
+        endAt,
+        required,
+        repeatTimes: times,
+        reset: positive(crit.repeatableConfig.resetIntervalSeconds, YEAR_SECONDS),
+        minutes: typeof g.self.currentMinutesWatched === 'number' ? g.self.currentMinutesWatched : null,
+        grants: typeof g.self.grantCount === 'number' ? g.self.grantCount : null,
+        windowEnd: dateOrNull(g.self.currentWindow?.expiresAt),
+        nextEligibleAt: dateOrNull(g.self.nextEligibleAt),
+      });
+      if (out.length >= MAX_REPEAT_GROUPS) return out;
+    }
+  }
+  return out;
+}
+
+/** Stored repeat readings with a fresh answer's own groups replaced. Ended campaigns dropped. Bound: MAX_REPEAT_GROUPS, newest kept. */
+export function mergeRepeatProgress(stored, parsed, now) {
+  const key = (x) => claimKey(x.campaignId, x.id);
+  const fresh = (Array.isArray(parsed) ? parsed : []).map((x) => ({ ...x, at: now }));
+  const answered = new Set(fresh.map(key));
+  const kept = (Array.isArray(stored) ? stored : []).filter((x) => x?.campaignId && x.id && !answered.has(key(x)));
+  return [...kept, ...fresh]
+    .filter((x) => now < x.endAt)
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
+    .slice(-MAX_REPEAT_GROUPS);
 }
 
 /** Sub badges remembered from opened channels (seenSubBadges). */
