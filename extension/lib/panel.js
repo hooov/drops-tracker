@@ -40,6 +40,10 @@ const TEMPLATE = `
       <p id="drops-label" class="strong label">Watch Drops</p>
       <div id="drops"></div>
     </div>
+    <div id="also-section" class="section" hidden>
+      <p id="also-label" class="strong label"></p>
+      <div id="also"></div>
+    </div>
     <div id="streams-section" class="section" hidden>
       <p class="strong label">Open streams</p>
       <div id="streams"></div>
@@ -880,11 +884,18 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
   }
 
   function renderDrops(state, now) {
-    const { drops: own, from } = channelDrops(state, channelLogin?.() ?? null, { pending: true });
+    const { drops: own, from, also } = channelDrops(state, channelLogin?.() ?? null, { pending: true });
     // NOTE: likely earned is kept as a card, but not under "Watch Drops on <other tab>", where it would read as that tab's, seen 2026-11-23
     const list = from ? own : [...own, ...leftCards(state, channelLogin?.() ?? null)];
     $('drops-section').hidden = !list.length;
     $('drops-label').textContent = from ? `Watch Drops on ${from}` : 'Watch Drops';
+    renderDropCards($('drops'), list, state, now);
+    $('also-section').hidden = !also;
+    $('also-label').textContent = also ? `Watch Drops on ${also.from}` : '';
+    renderDropCards($('also'), also?.drops ?? [], state, now);
+  }
+
+  function renderDropCards(box, list, state, now) {
     const ratio = state.rate?.watched >= RATE_MIN_MINUTES && state.rate.counted > 0 ? Math.min(1, state.rate.counted / state.rate.watched) : 1;
     const credited = state.active?.find((x) => x.id === state.session?.dropId)?.campaignId;
     // NOTE: a session naming an unlisted drop (a reward read as a running total) is credit going elsewhere, so no listed drop gets a finish time, seen 2026-11-19
@@ -907,7 +918,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       return { ...d, line: d.atRisk && d.endsAt ? `Watch ${left} to earn, ends ${day(d.endsAt)}` : `Watch ${left} to earn${eta}` };
     });
     // NOTE: opensAt is in the signature because the pill keeps its target from the build and Twitch's time can move within a minute, seen 2026-11-22
-    setList($('drops'), JSON.stringify(rows.map((r) => [r.id, r.minutes, r.line, r.image, r.opensAt])), () => rows.map((d) => {
+    setList(box, JSON.stringify(rows.map((r) => [r.id, r.minutes, r.line, r.image, r.opensAt])), () => rows.map((d) => {
       const card = el('div', 'card');
       const top = el('div', 'card-top');
       if (d.image) {
@@ -951,7 +962,7 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       card.append(top, barRow);
       return card;
     }));
-    for (const pill of $('drops').querySelectorAll('.timer-pill')) {
+    for (const pill of box.querySelectorAll('.timer-pill')) {
       const left = countdown(Number(pill.dataset.opens), now);
       const text = pill.querySelector('.timer-left');
       if (text.textContent !== left) text.textContent = left;
