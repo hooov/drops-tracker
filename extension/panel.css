@@ -81,11 +81,16 @@ button.link { padding: 0; }
 .round.refresh-sm { width: 24px; height: 24px; }
 .round.refresh-sm svg { width: 15px; height: 15px; }
 /* NOTE: both badge lists scroll independently so neither stretches the panel, seen 2026-12-01 */
-#unearned-list { max-height: max(108px, min(156px, calc((var(--dt-avail, 600px) - 260px) / 2))); margin-top: 6px; }
-#unearned-list .dir-row summary { align-items: flex-start; gap: 6px; padding: 4px 2px; }
-#unearned-list .art { width: 32px; height: 32px; margin-left: 0; }
-#unearned-list .boxart { width: 27px; height: 36px; margin-left: 0; }
-#unearned-list .dir-more { padding: 2px 2px 6px 40px; }
+#unearned-list { max-height: max(120px, min(236px, calc((var(--dt-avail, 600px) - 240px) / 2))); margin: 6px -4px 0 0; padding-right: 4px; }
+#unearned-list, .sub-list { scroll-snap-type: y proximity; }
+#unearned-list .dir-row, .sub-list .sub-card { scroll-snap-align: start; }
+#unearned-list .row-top, #unearned-list .dir-row[open] .row-top { display: flex; align-items: flex-start; justify-content: flex-start; gap: 8px; padding: 0; background: none; }
+#unearned-list .row-text { flex: 1; min-width: 0; padding: 0; }
+#unearned-list .art, #unearned-list .boxart { flex: none; width: 32px; height: 32px; margin: 0; background: none; }
+#unearned-list .dir-links { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 2px; }
+#unearned-list .more-hint::after { content: 'More'; }
+#unearned-list .dir-row[open] .more-hint::after { content: 'Less'; }
+#unearned-list .dir-more { padding: 4px 0 2px 40px; }
 .row-pills { flex: none; display: flex; align-items: center; gap: 4px; margin-top: 1px; }
 .row-pills .tag { margin-right: 0; }
 .row-pills .left-pill { margin-left: 0; }
