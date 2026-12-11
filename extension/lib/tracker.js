@@ -442,7 +442,11 @@ function rewardCampaigns(streams, inventoryIds, groups, sessions, now, fresh = f
   for (const st of streams) {
     for (const c of st.channel?.campaigns || []) {
       if (inventoryIds.has(c.id) || out.has(c.id)) continue;
-      const matched = (c.watchDrops || []).map((d) => [d, groups.find((g) => g.campaignId === c.id && g.id === d.id)]).filter(([, g]) => g);
+      const all = (c.watchDrops || []).map((d) => [d, groups.find((g) => g.campaignId === c.id && g.id === d.id)]).filter(([, g]) => g);
+      // NOTE: sibling groups of one campaign did not count together: Pokemon Holiday Collection's second and third stayed at 0 with no window while the first had a window and a grant, so they wait for it. seen 2026-12-11
+      const started = (g) => g.windowEnd != null || g.minutes > 0 || (g.grants ?? 0) > 0;
+      const waiting = (g) => g.repeatTimes > 1 && !started(g) && all.some(([, h]) => h !== g && started(h) && (h.grants ?? 0) < h.repeatTimes);
+      const matched = all.filter(([, g]) => !waiting(g));
       if (!matched.length) continue;
       const repeats = matched.some(([, g]) => g.repeatTimes);
       if (!repeats && (sessions || []).some((x) => c.watchDrops.some((d) => d.id === x.dropId) && typeof x.minutes === 'number')) continue;
