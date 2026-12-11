@@ -636,6 +636,28 @@ function seenBadge(x, gameId, now) {
   };
 }
 
+/**
+ * IDs of campaigns in a ChannelDropsCampaigns answer whose every watch reward is shown to be something
+ * other than a badge (an emote, say): at least one watch group, each reward with a named
+ * distributionType that is not BADGE and not POOL (a pool can hold a badge), no group unreadable.
+ * Anything not shown stays out, so its row stays listed. Never throws. Bound: one answer's campaigns.
+ */
+export function noBadgeCampaigns(item) {
+  const list = item?.data?.channelDropCampaigns;
+  if (!Array.isArray(list) || errorsOf(item).length) return [];
+  const none = [];
+  for (const c of list) {
+    if (typeof c?.id !== 'string' || !c.id || !Array.isArray(c.rewardGroups)) continue;
+    const groups = c.rewardGroups;
+    if (!groups.every((g) => typeof g?.id === 'string' && typeof g.progressCriteria?.requirementType === 'string')) continue;
+    const watch = groups.filter((g) => g.progressCriteria.requirementType === 'WATCH');
+    const shown = watch.length > 0 && watch.every((g) => Array.isArray(g.rewards) && g.rewards.length > 0
+      && g.rewards.every((r) => typeof r?.distributionType === 'string' && !['BADGE', 'POOL'].includes(r.distributionType)));
+    if (shown) none.push(c.id);
+  }
+  return none;
+}
+
 // NOTE: chrome.storage gives object keys back sorted, so plain JSON never matches; this stringifies with keys in order. seen 2026-11-24
 const sorted = (value) => JSON.stringify(value, (_k, v) => (v && typeof v === 'object' && !Array.isArray(v)
   ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)))
@@ -1028,7 +1050,7 @@ export function parseGameChannels(item) {
  * `resolveGlobalBadgeGames` so a fresh cached directory can fill missing games signed out without
  * reopening `/drops/campaigns`.
  */
-export function unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBadges, now = Date.now()) {
+export function unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBadges, now = Date.now(), { skipNoBadge = false } = {}) {
   const list = Array.isArray(directory?.campaigns) ? directory.campaigns : [];
   const seenWatch = new Set((Array.isArray(seenBadges) ? seenBadges : []).filter((b) => b?.id).map((b) => b.id));
   const seenSubs = new Set((Array.isArray(seenSubBadges) ? seenSubBadges : []).filter((s) => s?.campaignId && s?.id).map((s) => claimKey(s.campaignId, s.id)));
@@ -1036,6 +1058,7 @@ export function unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBad
     if (c?.kind !== 'drop' || c.owner !== GLOBAL_BADGE_OWNER || typeof c.id !== 'string' || !c.id || typeof c.game !== 'string' || !c.game) return false;
     if (c.endAt != null && !(now < c.endAt)) return false;
     if (c.startAt != null && now < c.startAt) return false;
+    if (skipNoBadge && c.noBadge) return false;
     const needWatch = c.minutes > 0 && !seenWatch.has(c.id);
     const needSub = Array.isArray(c.subDrops) && c.subDrops.some((d) => typeof d?.id === 'string' && d.id && !seenSubs.has(claimKey(c.id, d.id)));
     return needWatch || needSub;
@@ -1049,7 +1072,7 @@ export function unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBad
  * Only campaigns present in `directory` are kept. Never throws: any failure returns what succeeded.
  */
 export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hashes = {}, now = Date.now()) {
-  const empty = { seenBadges: [], seenSubBadges: [] };
+  const empty = { seenBadges: [], seenSubBadges: [], noBadge: [], checked: [] };
   const list = Array.isArray(directory?.campaigns) ? directory.campaigns : [];
   const targets = list.filter((c) => (
     c?.kind === 'drop'
@@ -1070,10 +1093,10 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
   if (!Array.isArray(liveAnswers) || liveAnswers.length !== games.length) return empty;
 
   const checks = [];
-  for (const ans of liveAnswers) {
-    const found = parseGameChannels(ans);
+  for (let g = 0; g < liveAnswers.length; g++) {
+    const found = parseGameChannels(liveAnswers[g]);
     if (!found) continue;
-    for (const channelId of found.channelIds) checks.push({ gameId: found.gameId, channelId });
+    for (const channelId of found.channelIds) checks.push({ gameId: found.gameId, game: games[g], channelId });
   }
   if (!checks.length) return empty;
 
@@ -1094,10 +1117,18 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
   // NOTE: the richest entry per campaign wins, e.g. a monetized channel with more=true over a non-monetized one that omitted a sub group. seen 2026-12-01
   const byWatch = new Map();
   const bySub = new Map();
+  const noBadge = new Set();
+  const readGames = new Set();
+  const unproven = new Set();
   for (let i = 0; i < checks.length; i++) {
     const { gameId } = checks[i];
     const ans = dropAnswers[i];
     if (!ans || needsIntegrity(ans)) continue;
+    if (!errorsOf(ans).length && Array.isArray(ans.data?.channelDropCampaigns)) readGames.add(checks[i].game);
+    const none = noBadgeCampaigns(ans);
+    for (const id of none) if (wantedIds.has(id)) noBadge.add(id);
+    // NOTE: a channel whose answer lists the campaign without proving no badge (a pool, an unnamed type, an unreadable group) outranks one that proves it. seen 2026-12-10
+    for (const c of Array.isArray(ans.data?.channelDropCampaigns) ? ans.data.channelDropCampaigns : []) if (!none.includes(c?.id)) unproven.add(c?.id);
     try {
       for (const b of parseSeenBadges(ans, gameId, now)) {
         if (!wantedIds.has(b.id)) continue;
@@ -1117,7 +1148,39 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
       // NOTE: one bad channel answer must not lose the other channels' sub badges. seen 2026-12-01
     }
   }
-  return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()] };
+  // NOTE: another channel's answer showing the campaign with a badge outranks one showing none. seen 2026-12-10
+  const checked = targets.filter((c) => readGames.has(c.game)).map((c) => c.id);
+  return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()], noBadge: [...noBadge].filter((id) => !byWatch.has(id) && !unproven.has(id)), checked };
+}
+
+/**
+ * Keeps the `noBadge` marks of the saved list over a Load: a campaign still listed keeps its mark until a
+ * lookup says otherwise (settleNoBadge). Bound: the list's own length. Never throws.
+ */
+export function carryNoBadge(prev, next) {
+  const marked = new Set((Array.isArray(prev) ? prev : []).filter((c) => c?.noBadge === true).map((c) => c.id));
+  if (!marked.size || !Array.isArray(next)) return next;
+  return next.map((c) => (marked.has(c?.id) ? { ...c, noBadge: true } : c));
+}
+
+/**
+ * Applies one lookup to the marks. A campaign shown to hold no badge gets the mark. A marked campaign
+ * whose game was read again (`checked`) but is not shown to hold none loses it: a badge Twitch added
+ * later, or a campaign gone from the answer, lists the row again. A game not asked, or whose answers
+ * failed or were unreadable, changes nothing, so only a readable answer ever adds a mark.
+ */
+export function settleNoBadge(campaigns, resolved) {
+  if (!Array.isArray(campaigns)) return campaigns;
+  const none = new Set(Array.isArray(resolved?.noBadge) ? resolved.noBadge : []);
+  const checked = new Set(Array.isArray(resolved?.checked) ? resolved.checked : []);
+  return campaigns.map((c) => {
+    if (none.has(c?.id)) return c.noBadge === true ? c : { ...c, noBadge: true };
+    if (c?.noBadge === true && checked.has(c.id)) {
+      const { noBadge: _gone, ...rest } = c;
+      return rest;
+    }
+    return c;
+  });
 }
 
 /** A Twitch Gaming drop campaign with watch time and no sub drop: its badge can be named from GlobalBadges. */

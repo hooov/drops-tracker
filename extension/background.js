@@ -1,4 +1,4 @@
-import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, parseRepeatProgress, mergeRepeatProgress, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, watchOnlyOf, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, loginPrint, TwitchError } from './lib/twitch.js';
+import { fetchSnapshot, extractHashes, parseLogin, parseDirectory, parseDayRewards, mergeDayRewards, parseClaimedGroups, mergeClaimedGroups, parseRepeatProgress, mergeRepeatProgress, mergeSeenBadges, parsePageSubBadges, mergeSubBadges, fetchGlobalBadges, matchGlobalBadges, watchOnlyOf, resolveGlobalBadgeGames, unresolvedGlobalBadgeCampaigns, carryNoBadge, settleNoBadge, loginPrint, TwitchError } from './lib/twitch.js';
 import { update, events, badge, warning, rewardsDue } from './lib/tracker.js';
 import { normalize, notifiable, refreshDue, autoReloadStep, DROPS_PAGES } from './lib/settings.js';
 import { CAMPAIGNS_PAGE, LOAD_TIMEOUT_MS, isFresh, failedDirectory } from './lib/directory.js';
@@ -297,6 +297,15 @@ let lastResolveAt = 0;
 let resolveFlight = null;
 const RESOLVE_GAP_MS = 5 * 60000;
 
+// NOTE: the flag lives on the saved campaign and is carried over a reload by acceptCapture, so its bound is the list's (DIRECTORY_MAX) and it goes when the campaign leaves the list or a later Load's lookup no longer shows no badge (settleNoBadge). seen 2026-12-10
+async function settleNoBadgeMarks(resolved) {
+  const { directory } = await chrome.storage.local.get('directory');
+  if (!Array.isArray(directory?.campaigns)) return;
+  const campaigns = settleNoBadge(directory.campaigns, resolved);
+  if (campaigns.every((c, i) => c === directory.campaigns[i])) return;
+  await chrome.storage.local.set({ directory: { ...directory, campaigns } });
+}
+
 function resolveGlobalBadgesLater(directory, now, { onlyMissing = false } = {}) {
   if (!directory?.campaigns?.length || directory.error) return null;
   if (onlyMissing) {
@@ -305,12 +314,13 @@ function resolveGlobalBadgesLater(directory, now, { onlyMissing = false } = {}) 
   }
   const run = async () => {
     const { seenBadges, seenSubBadges, hashes } = await chrome.storage.local.get(['seenBadges', 'seenSubBadges', 'hashes']);
-    const slice = unresolvedGlobalBadgeCampaigns(directory, onlyMissing ? seenBadges : [], onlyMissing ? seenSubBadges : [], now);
+    const slice = unresolvedGlobalBadgeCampaigns(directory, onlyMissing ? seenBadges : [], onlyMissing ? seenSubBadges : [], now, { skipNoBadge: onlyMissing });
     if (!slice.campaigns.length) return;
     lastResolveAt = now;
     const resolved = await resolveGlobalBadgeGames(slice, fetch, hashes ?? {}, now).catch(() => null);
     if (resolved?.seenBadges?.length) await rememberBadges({ seenBadges: resolved.seenBadges }, now).catch(() => {});
     if (resolved?.seenSubBadges?.length) await rememberSubs(resolved.seenSubBadges, null, false).catch(() => {});
+    if (resolved) await settleNoBadgeMarks(resolved).catch(() => {});
   };
   const p = (resolveFlight ? resolveFlight.then(run, run) : run()).catch(() => {}).finally(() => {
     if (resolveFlight === p) resolveFlight = null;
@@ -325,6 +335,7 @@ async function acceptCapture(item) {
   let next;
   try {
     next = { ...parseDirectory(item, now), at: now, triedAt: now, error: null };
+    next = { ...next, campaigns: carryNoBadge(prev?.campaigns, next.campaigns) };
     if (next.campaigns.some((c) => c.subDrops || watchOnlyOf(c))) next = matchGlobalBadges(next, await fetchGlobalBadges());
   } catch (e) {
     next = failedDirectory(prev, { kind: e instanceof TwitchError ? e.kind : 'bad_response' }, now);

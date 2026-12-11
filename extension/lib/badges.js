@@ -251,6 +251,8 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
     });
   }
   for (const c of listed.values()) {
+    // NOTE: set only when Twitch's answer showed every watch reward is not a badge (twitch.js noBadgeCampaigns); an unknown one stays listed. seen 2026-12-10
+    if (c.noBadge === true) continue;
     const isDrop = c.kind === 'drop';
     const browse = isDrop && c.game ? categoryUrl(c.game) : null;
     const info = httpsOr(c.linkUrl);
