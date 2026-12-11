@@ -77,7 +77,7 @@ test('an owned list read too long ago reads as unknown', () => {
 test('a POOL reward is never called not earned, and is proven only by the channel page', () => {
   const seen = keep(ofList([NIGHT]));
   const directory = dirOf(sitewide(NIGHT));
-  assert.deepEqual(brief(rows({ seen, directory })), [['Pokémon Night Out Campaign', 'Cannot tell if earned', ['Pokémon Night Out Themed Poke Ball']]]);
+  assert.deepEqual(brief(rows({ seen, directory })), [['Pokémon Night Out Themed Poke Ball', 'Cannot tell if earned', ['Pokémon Night Out Themed Poke Ball']]]);
   const claimed = mergeClaimedGroups([], parseClaimedGroups({ data: { channelDropCampaignsProgress: poke.progress } }), T0);
   assert.deepEqual(rows({ seen, directory, claimed }), []);
   assert.deepEqual(rows({ seen }), []);
@@ -129,10 +129,10 @@ test('the same reward in two groups is one badge', () => {
 test('a sitewide campaign no opened channel has carried', () => {
   const directory = dirOf(sitewide(EVO), sitewide(NIGHT, { minutes: 0 }), sitewide(NIGHT, { id: 'brand', sitewide: false }), { kind: 'drop', id: 'd', name: 'D', game: 'G', endAt: T0 + 1e9 });
   const list = rows({ directory });
-  assert.deepEqual(brief(list), [['Pokemon Evolutions', 'Open a channel in it to see its badges', []]], 'no watch goal, not sitewide, a game drop: left out');
+  assert.deepEqual(brief(list), [['Pokemon Evolutions', 'Includes Haunter', []]], 'no watch goal, not sitewide, a game drop: left out');
   assert.equal(list[0].link.label, 'Details');
   assert.equal(list[0].link.href, 'https://help.twitch.tv/s/article/pokemon-chat-badges');
-  assert.doesNotMatch(JSON.stringify(list), /Haunter/, 'the one name the list gives is not all of it');
+  assert.deepEqual([list[0].name, list[0].missing], ['Pokemon Evolutions', []], 'the one name the list gives is not all of it, so it is neither the title nor counted');
 });
 
 test('a sitewide campaign both listed and seen is one row', () => {

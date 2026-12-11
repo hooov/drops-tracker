@@ -167,7 +167,9 @@ function seenRow(c, sitewide, state, claimed, left, now) {
   }
   if (!counted.size || (owned === counted.size && !c.cut)) return null;
   const remaining = [...missing, ...unknown];
-  if (counted.size === 1 && !c.cut && remaining.length === 1 && remaining[0].badge) {
+  // NOTE: the Pokemon holiday campaigns all carry one campaign name and repeat one ball's name per group, so the ball is what tells them apart. seen 2026-12-11
+  const names = new Set(objects(c.groups).flatMap((g) => objects(g.rewards).map((r) => r.name)));
+  if (!c.cut && remaining.length && names.size === 1 && remaining[0].name) {
     solo = { name: remaining[0].name, art: remaining[0].art };
   }
   if (unknown.length) countable = false;
@@ -200,6 +202,8 @@ function whereText(c) {
   ].filter(Boolean).join(' ');
 }
 
+const LOGIN = /^[a-z0-9_]{2,25}$/;
+const NOT_FOUND = 'Badge details not found yet';
 const endsLine = (endAt, now) => endsText(endAt, now).replace(/^e/, 'E');
 // NOTE: Infinity - Infinity is NaN, which falls through to the next key, seen 2026-11-24
 const byEnd = (a, b) => (a.endAt ?? Infinity) - (b.endAt ?? Infinity) || String(a.name).localeCompare(String(b.name));
@@ -228,7 +232,7 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
     const list = listed.get(c.id);
     const row = seenRow(c, list?.kind === 'reward', state, done, left, now);
     listed.delete(c.id);
-    if (!row) continue;
+    if (!row || list?.noBadge === true) continue;
     const { solo, ...rest } = row;
     const browse = c.place ? categoryUrl(c.place.name) : null;
     const info = httpsOr(c.infoUrl) || httpsOr(list?.linkUrl);
@@ -256,12 +260,17 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
     const isDrop = c.kind === 'drop';
     const browse = isDrop && c.game ? categoryUrl(c.game) : null;
     const info = httpsOr(c.linkUrl);
-    // NOTE: only a watch-only campaign's exact-name badge (twitch.js matchGlobalBadges); a mixed one's c.badge is its sub badge. seen 2026-12-10
-    const named = isDrop && !c.subDrops && c.badge?.name && Array.isArray(c.badge.art) && c.badge.art.length === 1 ? httpsOr(c.badge.art[0]) : null;
+    // NOTE: a mixed campaign's c.badge is its sub badge; its watch one is watchBadge (twitch.js matchGlobalBadges). seen 2026-12-11
+    const own = isDrop && c.subDrops ? c.watchBadge : c.badge;
+    const named = own?.name && Array.isArray(own.art) && own.art.length === 1 ? httpsOr(own.art[0]) : null;
+    const how = named && typeof own.how === 'string' ? own.how : '';
+    const channel = named && LOGIN.test(own.channel) ? own.channel : '';
+    const name = named && isDrop ? own.name : c.name;
+    const includes = !isDrop && c.rewards?.[0] ? `Includes ${c.rewards[0]}${/\bevolv/i.test(how) ? ', evolved from an earlier badge' : ''}` : '';
     out.push({
       id: c.id,
-      name: named ? c.badge.name : c.name,
-      campaign: isDrop && c.game && c.game !== (named ? c.badge.name : c.name) ? c.game : '',
+      name,
+      campaign: isDrop && c.game && c.game !== name ? c.game : '',
       art: named || httpsOr(c.art),
       badgeArt: Boolean(named),
       endAt: c.endAt ?? null,
@@ -269,16 +278,20 @@ export function unearnedBadges({ state, seen, directory, claimed }, now) {
       left: c.endAt != null ? timeLeft(c.endAt, now) : '',
       urgency: c.endAt != null ? urgency(c.endAt, now) : '',
       kind: 'unseen',
-      status: named ? '' : 'Open a channel in it to see its badges',
+      status: !isDrop ? includes || NOT_FOUND
+        : channel ? `Only counts on ${channel}'s channel`
+          : c.limited === true ? how || 'Only counts on certain channels'
+            : named ? '' : NOT_FOUND,
       missing: [],
       more: isDrop && !!c.subs,
-      // NOTE: not a reward campaign's minutes; it does not say if it repeats (GTAVI's six days read as 1h), seen 2026-12-01
-      watch: isDrop ? `Watch ${span(c.minutes)}` : '',
+      // NOTE: the list does not say if a reward campaign repeats (GTAVI's six days read as 1h), so its minutes are only a minimum. seen 2026-12-11
+      watch: isDrop ? `Watch ${span(c.minutes)}` : `Watch at least ${span(c.minutes)}`,
       late: false,
       able: false,
       slack: null,
-      where: '',
-      link: browse ? { label: `Browse ${c.game}`, href: browse } : info ? { label: 'Details', href: info } : null,
+      where: c.limited === true && !channel ? '' : how,
+      // NOTE: no category link when its channels were read and none carries the campaign: watching there earns nothing. seen 2026-12-11
+      link: channel ? { label: `Open ${channel}`, href: `https://www.twitch.tv/${channel}` } : browse && c.limited !== true ? { label: `Browse ${c.game}`, href: browse } : info ? { label: 'Details', href: info } : null,
     });
   }
   const next = out.filter((r) => r.kind === 'missing' && r.able && r.slack != null).sort(bySlack)[0];
@@ -321,7 +334,6 @@ export function timeLeft(end, now) {
 /** What a sub badge asks for. Twitch counts a gifted sub the same as a bought one. */
 export const subNeed = (n) => `Subscribe or gift ${n === 1 ? 'a sub' : `${n} subs`}`;
 
-const LOGIN = /^[a-z0-9_]{2,25}$/;
 
 /**
  * The sitewide list's (storage directory) global sub drops that have not ended: owner Twitch Gaming,

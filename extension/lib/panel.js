@@ -702,11 +702,16 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
     const heldRow = list.contains(held) ? held.closest('.dir-row') : null;
     const heldPart = held?.tagName === 'A' ? 'a' : 'summary';
     setList(list, JSON.stringify(rows), () => rows.map((r) => {
-      const row = el('details', 'dir-row');
+      // NOTE: a row whose one badge is already its title has nothing to open, so it is a plain card. seen 2026-12-11
+      const named = r.missing.filter((m) => m.name !== r.name || m.watch || m.late);
+      const opens = named.length > 0 || r.more || Boolean(r.where);
+      const row = el(opens ? 'details' : 'div', 'dir-row card sub-card');
       row.dataset.id = r.id;
-      row.open = openUnearned.has(r.id);
-      row.addEventListener('toggle', () => { if (row.isConnected) openUnearned[row.open ? 'add' : 'delete'](r.id); });
-      const summary = el('summary');
+      if (opens) {
+        row.open = openUnearned.has(r.id);
+        row.addEventListener('toggle', () => { if (row.isConnected) openUnearned[row.open ? 'add' : 'delete'](r.id); });
+      }
+      const summary = el(opens ? 'summary' : 'div', 'row-top');
       const art = el('div', r.badgeArt ? 'art' : 'boxart');
       if (r.art) {
         const img = el('img');
@@ -717,7 +722,9 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
         art.append(img);
       }
       const text = el('div', 'row-text');
-      text.append(el('p', 'strong ellipsis', r.name));
+      const head = el('div', 'sub-head');
+      head.append(el('p', 'strong name', r.name));
+      text.append(head);
       if (r.campaign) text.append(el('p', 'sub ellipsis', r.campaign));
       if (r.status === 'Not earned yet' && r.watch) {
         text.append(el('p', 'sub', r.watch));
@@ -736,10 +743,20 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
           pill.title = r.ends;
           pills.append(pill);
         }
-        summary.append(pills);
+        head.append(pills);
+      }
+      if (r.link) {
+        const links = el('div', 'dir-links');
+        const a = el('a', 'link', r.link.label);
+        a.href = r.link.href;
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+        links.append(a);
+        if (opens) links.append(el('span', 'sub more-hint'));
+        text.append(links);
       }
       const more = el('div', 'dir-more');
-      for (const m of r.missing) {
+      for (const m of named) {
         const said = [
           m.unknown && r.kind === 'missing' ? 'cannot tell if earned' : '',
           m.watch ?? '',
@@ -759,16 +776,8 @@ export function createPanel(root, { reloadTab, onClose, channelLogin } = {}) {
       }
       if (r.more) more.append(el('p', 'sub', 'Some badges may need more than watching.'));
       if (r.where) more.append(el('p', 'sub', r.where));
-      if (r.link) {
-        const links = el('div', 'dir-links');
-        const a = el('a', 'link', r.link.label);
-        a.href = r.link.href;
-        a.target = '_blank';
-        a.rel = 'noreferrer';
-        links.append(a);
-        more.append(links);
-      }
-      row.append(summary, more);
+      row.append(summary);
+      if (opens) row.append(more);
       return row;
     }));
     if (heldRow && !heldRow.isConnected) {

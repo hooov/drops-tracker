@@ -566,6 +566,10 @@ function seenRepeats(crit) {
   };
 }
 
+// NOTE: the reward types seen on live campaigns that are no badge. A POOL can hold one, and a missing or new type is unknown, so it stays listed. seen 2026-12-11
+const NOT_BADGE = ['EMOTE', 'DIRECT_ENTITLEMENT'];
+const notBadge = (r) => NOT_BADGE.includes(r?.distributionType);
+
 function seenBadge(x, gameId, now) {
   const endAt = dateOrNull(x?.endAt);
   if (typeof x?.id !== 'string' || !x.id || typeof x.name !== 'string' || !x.name) return null;
@@ -587,10 +591,14 @@ function seenBadge(x, gameId, now) {
     }
     if (type !== 'WATCH' || crit.requirements?.subs > 0) more = true;
     if (type !== 'WATCH') continue;
-    const rewards = (Array.isArray(g.rewards) ? g.rewards : []).filter((r) => typeof r?.id === 'string' && r.id);
+    const all = Array.isArray(g.rewards) ? g.rewards : [];
+    // NOTE: an emote or game item is in no badge list, so counting it kept a finished campaign listed for good. seen 2026-12-11
+    const badges = all.filter((r) => !notBadge(r));
+    if (all.length && !badges.length) continue;
+    const rewards = badges.filter((r) => typeof r?.id === 'string' && r.id);
     const kept = rewards.slice(0, room);
     room -= kept.length;
-    if (!kept.length || kept.length !== g.rewards.length || !(crit.requirements?.minutesWatched > 0)) cut = true;
+    if (!kept.length || kept.length !== badges.length || !(crit.requirements?.minutesWatched > 0)) cut = true;
     if (!kept.length) continue;
     groups.push({
       id: g.id,
@@ -638,8 +646,7 @@ function seenBadge(x, gameId, now) {
 
 /**
  * IDs of campaigns in a ChannelDropsCampaigns answer whose every watch reward is shown to be something
- * other than a badge (an emote, say): at least one watch group, each reward with a named
- * distributionType that is not BADGE and not POOL (a pool can hold a badge), no group unreadable.
+ * other than a badge (NOT_BADGE: an emote, a game item): at least one watch group, no group unreadable.
  * Anything not shown stays out, so its row stays listed. Never throws. Bound: one answer's campaigns.
  */
 export function noBadgeCampaigns(item) {
@@ -652,7 +659,7 @@ export function noBadgeCampaigns(item) {
     if (!groups.every((g) => typeof g?.id === 'string' && typeof g.progressCriteria?.requirementType === 'string')) continue;
     const watch = groups.filter((g) => g.progressCriteria.requirementType === 'WATCH');
     const shown = watch.length > 0 && watch.every((g) => Array.isArray(g.rewards) && g.rewards.length > 0
-      && g.rewards.every((r) => typeof r?.distributionType === 'string' && !['BADGE', 'POOL'].includes(r.distributionType)));
+      && g.rewards.every(notBadge));
     if (shown) none.push(c.id);
   }
   return none;
@@ -967,16 +974,21 @@ export function parsePageSubBadges(item, now) {
 }
 
 // NOTE: answered signed out with no integrity check, unlike every query that names a campaign's rewards; no token is sent. seen 2026-11-29
-const GLOBAL_BADGES_QUERY = 'query GlobalBadges { badges { id setID version title imageURL(size: QUADRUPLE) } }';
+const GLOBAL_BADGES_QUERY = 'query GlobalBadges { badges { id setID version title description imageURL(size: QUADRUPLE) } }';
 const MAX_MATCHED_ART = 4;
 
-/** Twitch's global badges ({ title, setID, art }), or null when not readable. Never throws. */
+/** Twitch's global badges ({ title, setID, art, how: its own words on how it is earned }), or null when not readable. Never throws. */
 export function parseGlobalBadges(item) {
   const list = item?.data?.badges;
   if (!Array.isArray(list) || errorsOf(item).length) return null;
   return list
     .filter((b) => typeof b?.title === 'string' && b.title && typeof b.setID === 'string')
-    .map((b) => ({ title: b.title.slice(0, MAX_NAME), setID: b.setID, art: httpsOr(b.imageURL) }))
+    .map((b) => ({
+      title: b.title.slice(0, MAX_NAME),
+      setID: b.setID,
+      art: httpsOr(b.imageURL),
+      ...(typeof b.description === 'string' && b.description && b.description !== b.title ? { how: clip(b.description) } : {}),
+    }))
     .filter((b) => b.art);
 }
 
@@ -1002,11 +1014,30 @@ export async function fetchGlobalBadges(fetchImpl = fetch) {
 
 // NOTE: live channels in a game category answer signed out with no integrity check; sort RECENT returns streams even when VIEWER_COUNT returned 0 on one game. seen 2026-12-01
 const GLOBAL_BADGE_OWNER = 'Twitch Gaming';
-export const MAX_RESOLVE_GAMES = 20;
+export const MAX_RESOLVE_GAMES = 40;
 const MAX_RESOLVE_CHANNELS_PER_GAME = 2;
+/** Channels looked at in a game when the first ones do not list a campaign of it. */
+const MAX_LOOK_CHANNELS = 8;
+/** Readable channels that must all lack a campaign before it is said to count on certain channels only. */
+const MIN_LIMITED_CHANNELS = 5;
+/** Where a sitewide campaign is looked for: any category does, and this one always has live channels. */
+const SITEWIDE_GAME = 'Just Chatting';
+// WARNING: Twitch refuses a whole batch over 35 (BATCH_LIMIT_EXCEEDED, 35 passed and 36 failed); 20 games at two channels each was 40, so no badge was ever filled in. seen 2026-12-11
+export const MAX_BATCH = 35;
+// NOTE: a channel with Drops turned off answers null (12 of 28 in Just Chatting), so channels with Drops on are asked for first and the plain list is the fallback. seen 2026-12-11
 const GAME_LIVE_QUERY = `query GameLive($name: String!, $opts: GameStreamOptions) {
   game(name: $name) {
     id
+    drops: streams(first: 20, options: { sort: VIEWER_COUNT, systemFilters: [DROPS_ENABLED] }) {
+      edges {
+        node {
+          broadcaster {
+            id
+            roles { isPartner isAffiliate }
+          }
+        }
+      }
+    }
     streams(first: 10, options: $opts) {
       edges {
         node {
@@ -1021,31 +1052,42 @@ const GAME_LIVE_QUERY = `query GameLive($name: String!, $opts: GameStreamOptions
 }`;
 
 /**
- * Picks up to MAX_RESOLVE_CHANNELS_PER_GAME live channel IDs from a GameLive answer, preferring
- * Partners/Affiliates (which carry sub badge drops as well as watch badges; non-monetized channels
+ * Picks up to `max` live channel IDs from a GameLive answer: channels with Drops on before the rest,
+ * and in each Partners/Affiliates (which carry sub badge drops as well as watch badges; non-monetized channels
  * omit sub drops, measured 2026-12-01). Never throws.
  */
-export function parseGameChannels(item) {
+export function parseGameChannels(item, max = MAX_RESOLVE_CHANNELS_PER_GAME) {
   const g = item?.data?.game;
   if (!g || typeof g.id !== 'string' || !g.id || errorsOf(item).length) return null;
-  const nodes = (Array.isArray(g.streams?.edges) ? g.streams.edges : [])
-    .map((e) => e?.node?.broadcaster)
-    .filter((b) => typeof b?.id === 'string' && b.id);
   const seen = new Set();
-  const monetized = [];
-  const other = [];
-  for (const b of nodes) {
-    if (seen.has(b.id)) continue;
-    seen.add(b.id);
-    if (b.roles?.isPartner || b.roles?.isAffiliate) monetized.push(b.id);
-    else other.push(b.id);
+  const ids = [];
+  for (const list of [g.drops, g.streams]) {
+    const fresh = (Array.isArray(list?.edges) ? list.edges : [])
+      .map((e) => e?.node?.broadcaster)
+      .filter((b) => typeof b?.id === 'string' && b.id && !seen.has(b.id) && seen.add(b.id));
+    const monetized = (b) => Boolean(b.roles?.isPartner || b.roles?.isAffiliate);
+    ids.push(...fresh.filter(monetized), ...fresh.filter((b) => !monetized(b)));
   }
-  const channelIds = [...monetized, ...other].slice(0, MAX_RESOLVE_CHANNELS_PER_GAME);
+  const channelIds = ids.map((b) => b.id).slice(0, max);
   return channelIds.length ? { gameId: g.id, channelIds } : null;
 }
 
+const sitewideWatch = (c, now) => c?.kind === 'reward' && c.sitewide === true && typeof c.id === 'string' && Boolean(c.id) && c.minutes > 0
+  && (c.endAt == null || now < c.endAt) && (c.startAt == null || now >= c.startAt);
+
+/** Posts ops in batches Twitch accepts (MAX_BATCH). One answer per op, null for each op of a batch that failed. Never throws. */
+async function postBatches(ops, fetchImpl) {
+  const chunks = [];
+  for (let i = 0; i < ops.length; i += MAX_BATCH) chunks.push(ops.slice(i, i + MAX_BATCH));
+  const answers = await Promise.all(chunks.map(async (chunk) => {
+    const res = await postSignedOut(chunk, fetchImpl);
+    return Array.isArray(res) && res.length === chunk.length ? res : chunk.map(() => null);
+  }));
+  return answers.flat();
+}
+
 /**
- * Active Twitch Gaming game drop campaigns in `directory` that have not yet been resolved into
+ * Active sitewide watch campaigns and Twitch Gaming game drop campaigns in `directory` that have not yet been resolved into
  * `seenBadges` (watch drops) or `seenSubBadges` (sub drops). Returns a `{ campaigns }` slice for
  * `resolveGlobalBadgeGames` so a fresh cached directory can fill missing games signed out without
  * reopening `/drops/campaigns`.
@@ -1055,6 +1097,7 @@ export function unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBad
   const seenWatch = new Set((Array.isArray(seenBadges) ? seenBadges : []).filter((b) => b?.id).map((b) => b.id));
   const seenSubs = new Set((Array.isArray(seenSubBadges) ? seenSubBadges : []).filter((s) => s?.campaignId && s?.id).map((s) => claimKey(s.campaignId, s.id)));
   const campaigns = list.filter((c) => {
+    if (sitewideWatch(c, now)) return !seenWatch.has(c.id) && !(skipNoBadge && c.noBadge);
     if (c?.kind !== 'drop' || c.owner !== GLOBAL_BADGE_OWNER || typeof c.id !== 'string' || !c.id || typeof c.game !== 'string' || !c.game) return false;
     if (c.endAt != null && !(now < c.endAt)) return false;
     if (c.startAt != null && now < c.startAt) return false;
@@ -1072,7 +1115,7 @@ export function unresolvedGlobalBadgeCampaigns(directory, seenBadges, seenSubBad
  * Only campaigns present in `directory` are kept. Never throws: any failure returns what succeeded.
  */
 export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hashes = {}, now = Date.now()) {
-  const empty = { seenBadges: [], seenSubBadges: [], noBadge: [], checked: [] };
+  const empty = { seenBadges: [], seenSubBadges: [], noBadge: [], checked: [], limited: [], listed: [] };
   const list = Array.isArray(directory?.campaigns) ? directory.campaigns : [];
   const targets = list.filter((c) => (
     c?.kind === 'drop'
@@ -1082,37 +1125,56 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
     && (c.minutes > 0 || (Array.isArray(c.subDrops) && c.subDrops.length > 0))
     && (c.endAt == null || now < c.endAt)
   ));
-  if (!targets.length) return empty;
-  const wantedIds = new Set(targets.map((c) => c.id));
-  const games = [...new Set(targets.map((c) => c.game))].slice(0, MAX_RESOLVE_GAMES);
+  const sitewide = list.filter((c) => sitewideWatch(c, now));
+  if (!targets.length && !sitewide.length) return empty;
+  const wantedIds = new Set([...targets, ...sitewide].map((c) => c.id));
+  // NOTE: watch campaigns first, so a list past MAX_RESOLVE_GAMES loses sub badges, which have a name match to fall back on. seen 2026-12-11
+  const games = [...new Set([
+    ...(sitewide.length ? [SITEWIDE_GAME] : []),
+    ...targets.filter((c) => c.minutes > 0).map((c) => c.game),
+    ...targets.map((c) => c.game),
+  ])].slice(0, MAX_RESOLVE_GAMES);
 
-  const liveAnswers = await postSignedOut(
+  const liveAnswers = await postBatches(
     games.map((name) => ({ query: GAME_LIVE_QUERY, variables: { name, opts: { sort: 'RECENT' } } })),
     fetchImpl,
   );
-  if (!Array.isArray(liveAnswers) || liveAnswers.length !== games.length) return empty;
+  const found = liveAnswers.map((a) => parseGameChannels(a, MAX_LOOK_CHANNELS));
+  const checksIn = (from, to, want = () => true) => found.flatMap((f, g) => (f && want(games[g])
+    ? f.channelIds.slice(from, to).map((channelId) => ({ gameId: f.gameId, game: games[g], channelId })) : []));
 
-  const checks = [];
-  for (let g = 0; g < liveAnswers.length; g++) {
-    const found = parseGameChannels(liveAnswers[g]);
-    if (!found) continue;
-    for (const channelId of found.channelIds) checks.push({ gameId: found.gameId, game: games[g], channelId });
-  }
-  if (!checks.length) return empty;
+  let hashList = candidates('ChannelDropsCampaigns', hashes);
+  const askDrops = async (asked) => {
+    for (const hash of asked.length ? hashList : []) {
+      const res = await postBatches(asked.map(({ channelId }) => operation('ChannelDropsCampaigns', { channelID: channelId }, hash)), fetchImpl);
+      if (res.every((a) => a === null)) break;
+      if (res.some((a) => a && isStale(a))) continue;
+      hashList = [hash];
+      return res;
+    }
+    return null;
+  };
+  const campaignsIn = (a) => (a && !needsIntegrity(a) && !errorsOf(a).length && Array.isArray(a.data?.channelDropCampaigns) ? a.data.channelDropCampaigns : null);
 
-  const hashList = candidates('ChannelDropsCampaigns', hashes);
-  let dropAnswers = null;
-  for (const hash of hashList) {
-    const res = await postSignedOut(
-      checks.map(({ channelId }) => operation('ChannelDropsCampaigns', { channelID: channelId }, hash)),
-      fetchImpl,
-    );
-    if (!Array.isArray(res) || res.length !== checks.length) break;
-    if (res.some(isStale)) continue;
-    dropAnswers = res;
-    break;
-  }
+  const checks = checksIn(0, MAX_RESOLVE_CHANNELS_PER_GAME);
+  const dropAnswers = await askDrops(checks);
   if (!dropAnswers) return empty;
+  const listed = new Set();
+  const note = (answers) => { for (const a of answers) for (const c of campaignsIn(a) ?? []) if (wantedIds.has(c?.id)) listed.add(c.id); };
+  note(dropAnswers);
+  // NOTE: a campaign can be missing from the first channels because it counts on a few channels only (D&D Red Dragon: on none of 69), so more are read before saying so. seen 2026-12-11
+  const short = new Set(targets.filter((c) => !listed.has(c.id)).map((c) => c.game));
+  if (sitewide.some((c) => !listed.has(c.id))) short.add(SITEWIDE_GAME);
+  const extra = checksIn(MAX_RESOLVE_CHANNELS_PER_GAME, MAX_LOOK_CHANNELS, (game) => short.has(game));
+  const extraAnswers = await askDrops(extra);
+  if (extraAnswers) {
+    note(extraAnswers);
+    checks.push(...extra);
+    dropAnswers.push(...extraAnswers);
+  }
+  const readIn = new Map();
+  checks.forEach((c, i) => { if (campaignsIn(dropAnswers[i])) readIn.set(c.game, (readIn.get(c.game) || 0) + 1); });
+  const limited = targets.filter((c) => c.minutes > 0 && !listed.has(c.id) && readIn.get(c.game) >= MIN_LIMITED_CHANNELS).map((c) => c.id);
 
   // NOTE: the richest entry per campaign wins, e.g. a monetized channel with more=true over a non-monetized one that omitted a sub group. seen 2026-12-01
   const byWatch = new Map();
@@ -1149,18 +1211,24 @@ export async function resolveGlobalBadgeGames(directory, fetchImpl = fetch, hash
     }
   }
   // NOTE: another channel's answer showing the campaign with a badge outranks one showing none. seen 2026-12-10
-  const checked = targets.filter((c) => readGames.has(c.game)).map((c) => c.id);
-  return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()], noBadge: [...noBadge].filter((id) => !byWatch.has(id) && !unproven.has(id)), checked };
+  const checked = [
+    ...targets.filter((c) => readGames.has(c.game)).map((c) => c.id),
+    ...sitewide.filter((c) => listed.has(c.id)).map((c) => c.id),
+  ];
+  return { seenBadges: [...byWatch.values()], seenSubBadges: [...bySub.values()], noBadge: [...noBadge].filter((id) => !byWatch.has(id) && !unproven.has(id)), checked, limited, listed: [...listed] };
 }
 
 /**
- * Keeps the `noBadge` marks of the saved list over a Load: a campaign still listed keeps its mark until a
- * lookup says otherwise (settleNoBadge). Bound: the list's own length. Never throws.
+ * Keeps the `noBadge` and `limited` marks of the saved list over a Load: a campaign still listed keeps its
+ * mark until a lookup says otherwise (settleNoBadge). Bound: the list's own length. Never throws.
  */
 export function carryNoBadge(prev, next) {
-  const marked = new Set((Array.isArray(prev) ? prev : []).filter((c) => c?.noBadge === true).map((c) => c.id));
-  if (!marked.size || !Array.isArray(next)) return next;
-  return next.map((c) => (marked.has(c?.id) ? { ...c, noBadge: true } : c));
+  const old = new Map((Array.isArray(prev) ? prev : []).filter((c) => c?.noBadge === true || c?.limited === true).map((c) => [c.id, c]));
+  if (!old.size || !Array.isArray(next)) return next;
+  return next.map((c) => {
+    const was = old.get(c?.id);
+    return was ? { ...c, ...(was.noBadge === true ? { noBadge: true } : {}), ...(was.limited === true ? { limited: true } : {}) } : c;
+  });
 }
 
 /**
@@ -1168,12 +1236,22 @@ export function carryNoBadge(prev, next) {
  * whose game was read again (`checked`) but is not shown to hold none loses it: a badge Twitch added
  * later, or a campaign gone from the answer, lists the row again. A game not asked, or whose answers
  * failed or were unreadable, changes nothing, so only a readable answer ever adds a mark.
+ * `limited` (counts on certain channels only) is added when enough channels of its game were read and
+ * none listed it, and cleared when one does.
  */
 export function settleNoBadge(campaigns, resolved) {
   if (!Array.isArray(campaigns)) return campaigns;
   const none = new Set(Array.isArray(resolved?.noBadge) ? resolved.noBadge : []);
   const checked = new Set(Array.isArray(resolved?.checked) ? resolved.checked : []);
-  return campaigns.map((c) => {
+  const limited = new Set(Array.isArray(resolved?.limited) ? resolved.limited : []);
+  const listed = new Set(Array.isArray(resolved?.listed) ? resolved.listed : []);
+  const place = (c) => {
+    if (limited.has(c?.id)) return c.limited === true ? c : { ...c, limited: true };
+    if (c?.limited !== true || !listed.has(c.id)) return c;
+    const { limited: _gone, ...rest } = c;
+    return rest;
+  };
+  return campaigns.map(place).map((c) => {
     if (none.has(c?.id)) return c.noBadge === true ? c : { ...c, noBadge: true };
     if (c?.noBadge === true && checked.has(c.id)) {
       const { noBadge: _gone, ...rest } = c;
@@ -1186,6 +1264,19 @@ export function settleNoBadge(campaigns, resolved) {
 /** A Twitch Gaming drop campaign with watch time and no sub drop: its badge can be named from GlobalBadges. */
 export const watchOnlyOf = (c) => c?.kind === 'drop' && c.owner === GLOBAL_BADGE_OWNER && c.minutes > 0 && !c.subDrops;
 
+/** Whether the global badge list can name this campaign's badge (matchGlobalBadges). */
+export const nameable = (c) => Boolean(c?.subDrops) || watchOnlyOf(c) || (c?.kind === 'reward' && c.sitewide === true && c.rewards?.length > 0);
+
+const SUB_WORDS = /\bsub(s|bed|scri\w*)?\b|\bgift/i;
+const WATCH_WORDS = /\b(watch\w*|tun(ed|ing) in)\b/i;
+/** Twitch's own words say the badge is earned by watching, and name no sub. */
+const earnedByWatching = (b) => typeof b?.how === 'string' && WATCH_WORDS.test(b.how) && !SUB_WORDS.test(b.how);
+const ONE_CHANNEL = /\bon the \/([a-z0-9_]{2,25}) channel\b/i;
+const named = (b) => {
+  const channel = b.how?.match(ONE_CHANNEL)?.[1]?.toLowerCase();
+  return { name: b.title, art: [b.art], ...(b.how ? { how: b.how } : {}), ...(channel ? { channel } : {}) };
+};
+
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /**
@@ -1194,6 +1285,11 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$
  * without a trailing "Badge(s)" ("Gallica Badge"), else each side of an "and" when all match ("Horde
  * and Alliance Badges"). A title in two sets takes the set named after it (`horde`, not the older
  * `warcraft`). No match, no badge: "OSRS Hardcore Worlds" gives Gnome Plush, which no name reaches.
+ * A watch campaign's own badge is matched more strictly, since a wrong one sends somebody to watch for
+ * nothing: one badge has that title, and past the exact name of a watch-only campaign, its description
+ * must say it is earned by watching ("Clixmas": watch, while "Santa Clix" is the sub one). A sitewide
+ * reward is matched on the one reward the list names. how: Twitch's description; channel: the one
+ * channel it names. Kept as watchBadge on a mixed campaign, whose badge is the sub one.
  * Kept on the campaign as badge { name, art }. Bound: MAX_MATCHED_ART, MAX_NAME.
  */
 export function matchGlobalBadges(directory, badges) {
@@ -1208,11 +1304,25 @@ export function matchGlobalBadges(directory, badges) {
   }
   const find = (title) => byTitle.get(title.trim().toLowerCase());
   const campaigns = directory.campaigns.map((c) => {
-    // NOTE: a watch-only campaign whose channel signed-out lookups cannot reach (Clixmas: Clix's own channel, not the category, 2026-12-10) is matched on its exact name only, and only when one badge has that title: 16 of 639 titles are shared (Duelyst has seven), where a pick would be a guess. No "Badge" trimming, no "and" split.
-    if (watchOnlyOf(c) && typeof c.name === 'string') {
-      const exact = titled.get(c.name.trim().toLowerCase()) === 1 ? find(c.name) : null;
-      return exact ? { ...c, badge: { name: exact.title, art: [exact.art] } } : c;
+    const only = (title) => (titled.get(title.trim().toLowerCase()) === 1 ? find(title) : null);
+    if (c?.kind === 'reward') {
+      const hit = c.sitewide === true && typeof c.rewards?.[0] === 'string' ? only(c.rewards[0]) : null;
+      return hit ? { ...c, badge: named(hit) } : c;
     }
+    const watched = (title) => { const b = only(title); return earnedByWatching(b) ? b : null; };
+    const trimmed = typeof c?.name === 'string' ? c.name.replace(/\s+badges?$/i, '') : '';
+    // NOTE: a watch-only campaign whose channel signed-out lookups cannot reach (Clixmas: Clix's own channel, not the category, 2026-12-10) is matched by name only when one badge has that title: 16 of 639 titles are shared (Duelyst has seven), where a pick would be a guess. No "and" split.
+    if (watchOnlyOf(c) && typeof c.name === 'string') {
+      const hit = only(c.name) || watched(trimmed);
+      return hit ? { ...c, badge: named(hit) } : c;
+    }
+    const mixed = c?.subDrops && c.minutes > 0 && c.owner === GLOBAL_BADGE_OWNER && typeof c.name === 'string' ? watched(c.name) || watched(trimmed) : null;
+    if (mixed) return { ...withSubBadge(c), watchBadge: named(mixed) };
+    return withSubBadge(c);
+  });
+  return { ...directory, campaigns };
+
+  function withSubBadge(c) {
     if (!c?.subDrops || typeof c.name !== 'string') return c;
     const bare = c.name.replace(/\s+badges?$/i, '');
     const one = find(c.name) || find(bare);
@@ -1221,8 +1331,7 @@ export function matchGlobalBadges(directory, badges) {
     const got = one ? [one] : many.length && many.every(Boolean) ? many : [];
     if (!got.length) return c;
     return { ...c, badge: { name: one ? one.title : c.name, art: got.map((b) => b.art).slice(0, MAX_MATCHED_ART) } };
-  });
-  return { ...directory, campaigns };
+  }
 }
 
 /**

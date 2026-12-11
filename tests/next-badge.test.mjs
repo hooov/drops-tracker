@@ -303,7 +303,7 @@ test('a failed, missing or old read never gives Next or too late', () => {
 test('unseen and unknown rows are never Next; with everything owned there is none', () => {
   const directory = { at: T0, triedAt: T0, error: null, campaigns: [{ kind: 'reward', id: EVO.id, name: EVO.name, game: '', owner: '', art: null, startAt: null, endAt: EVO_END, minutes: 20, sitewide: true, rewards: ['Haunter'], linkUrl: null }] };
   const [unseen] = rows(poll(T0), [], T0, { directory });
-  assert.deepEqual([unseen.kind, unseen.next, unseen.watch, unseen.late], ['unseen', false, '', false]);
+  assert.deepEqual([unseen.kind, unseen.next, unseen.watch, unseen.late], ['unseen', false, 'Watch at least 20m', false]);
   const night = seenOf(item([NIGHT]), '509658');
   const listed = { ...directory, campaigns: [{ ...directory.campaigns[0], id: NIGHT.id, name: NIGHT.name }] };
   const [unknown] = rows(poll(T0), night, T0, { directory: listed });

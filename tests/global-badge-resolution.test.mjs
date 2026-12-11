@@ -217,9 +217,9 @@ test('resolveGlobalBadgeGames runs signed out, resolves watch + sub badges, igno
   assert.deepEqual(out.seenSubBadges.map((s) => [s.campaignId, s.name, s.art[0]]), [
     ['camp-tpm', 'Two Point Dino', DINO_REWARD_IMG],
   ]);
-  assert.deepEqual(await resolveGlobalBadgeGames(directory, async () => { throw new TypeError('offline'); }, {}, T0), { seenBadges: [], seenSubBadges: [], noBadge: [], checked: [] });
+  assert.deepEqual(await resolveGlobalBadgeGames(directory, async () => { throw new TypeError('offline'); }, {}, T0), { seenBadges: [], seenSubBadges: [], noBadge: [], checked: [], limited: [], listed: [] });
   let asked = 0;
-  assert.deepEqual(await resolveGlobalBadgeGames({ campaigns: [directory.campaigns[2]] }, async () => { asked++; return new Response('[]'); }, {}, T0), { seenBadges: [], seenSubBadges: [], noBadge: [], checked: [] });
+  assert.deepEqual(await resolveGlobalBadgeGames({ campaigns: [directory.campaigns[2]] }, async () => { asked++; return new Response('[]'); }, {}, T0), { seenBadges: [], seenSubBadges: [], noBadge: [], checked: [], limited: [], listed: [] });
   assert.equal(asked, 0);
 });
 

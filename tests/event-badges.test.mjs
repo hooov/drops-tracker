@@ -36,7 +36,7 @@ test('Clixmas shows its own badge from GlobalBadges; the Game Awards, with no ba
   assert.equal(clix.status, '');
   assert.equal(tga.art, 'https://static-cdn.jtvnw.net/ttv-boxart/1-120x160.jpg');
   assert.equal(tga.badgeArt, false);
-  assert.equal(tga.status, 'Open a channel in it to see its badges');
+  assert.equal(tga.status, 'Badge details not found yet');
 });
 
 test('a title shared by several different badges is not guessed', () => {
