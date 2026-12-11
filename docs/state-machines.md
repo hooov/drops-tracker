@@ -261,7 +261,10 @@ settings, four capped fields, at most 40 groups), the sitewide rows of `director
 `claimedGroups`. Order: soonest end first, a row with no end date last, and a row too late to finish
 ("Cannot finish before it ends") after all the others, again soonest end first (2026-12-10; the kind, and
 the Next row, no longer decide the order: Next is only tagged, still by least slack). A campaign whose watch rewards
-are all proven is left out, even with a sub goal left.
+are all proven is left out, even with a sub goal left. A sitewide `unseen` row is also left out when
+`noBadge` is set on it (a signed-out channel answer showed every watch reward is neither a BADGE nor a
+POOL, such as an emote; kept over a Load, 2026-12-10); not shown, or unreadable, it stays listed. Each Load looks a marked campaign up again (the same request limits as any other) and clears the mark when
+a readable answer for its game no longer shows it (a badge added later, or the campaign gone from the answer); a failed or unreadable answer neither adds nor clears a mark, and a quiet re-open of the panel does not look it up.
 
 A reward is owned when the owned list names it or its group is in `claimedGroups`; not owned only when
 it is a BADGE, `state.rewards.wholeAt` (the last whole owned list) is under `OWNED_FRESH_MS` (30

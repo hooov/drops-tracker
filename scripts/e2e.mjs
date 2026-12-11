@@ -1439,6 +1439,14 @@ try {
     { name: 'The Game Awards 2026', badge: false, src: 'https://static-cdn.jtvnw.net/ttv-boxart/e2e-tga-120x160.jpg' },
     { name: 'Clixmas', badge: true, src: 'https://static-cdn.jtvnw.net/badges/v1/0ae5be58-e857-48be-bcba-79237374eee1/3' },
   ],'an event badge found by name shows its icon; one with no badge keeps the category picture');
+  // NOTE: the Game Awards row marked as holding no badge (an emote), as a Load saves it: hidden, and when it was the only row the list says so. seen 2026-12-10
+  const beforeMark = await popup.evaluate(async () => chrome.storage.local.get(['directory', 'seenBadges']));
+  await popup.evaluate(async (kept) => chrome.storage.local.set({ seenBadges: [], directory: { ...kept.directory, campaigns: kept.directory.campaigns.filter((c) => c.name === 'The Game Awards 2026').map((c) => ({ ...c, noBadge: true })) } }), beforeMark);
+  await until(popup, () => !document.getElementById('unearned-none').hidden);
+  assert.equal(await popup.textContent('#unearned-none'), 'None among the campaigns seen so far.', 'the only row hidden: the list says there is none');
+  assert.equal(await popup.$$eval('#unearned-list .dir-row', (list) => list.length), 0);
+  await popup.evaluate(async (kept) => chrome.storage.local.set({ directory: kept.directory, ...(kept.seenBadges ? { seenBadges: kept.seenBadges } : {}) }), beforeMark);
+  await popup.waitForFunction(() => /Clixmas/.test(document.getElementById('unearned-list').textContent));
   await popup.locator('#unearned-list .dir-row', { hasText: 'Clixmas' }).scrollIntoViewIfNeeded();
   await popup.locator('#unearned-list').screenshot({ path: new URL('../dist/badges-tab-event-badge-icon.png', import.meta.url).pathname.replace(/^\/(\w:)/, '$1') });
   const globalArt = await popup.$$eval('#sub-list .sub-card', (list) => list.slice(0, 2).map((c) => c.querySelector('.art img')?.getAttribute('src') ?? null));
