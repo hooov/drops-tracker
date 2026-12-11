@@ -1086,10 +1086,10 @@ try {
   s = await poll();
   assert.equal(s.verdict.code, 'earning');
   await popup.waitForFunction(() => /Cannot finish before it ends/.test(document.getElementById('unearned-list').textContent));
-  const heads = await popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => [...r.querySelectorAll('summary p, summary .tag')].map((p) => p.textContent)));
+  const heads = await popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => [...r.querySelectorAll('.row-top p, .row-top .tag')].map((p) => p.textContent)));
   assert.deepEqual(heads, [
     ['GTAVI Launch Celebration', 'Not all earned', 'Done for today, then 1h on 5 more days'],
-    ['Pokemon Evolutions', '0 of 9 owned', 'Each badge: watch 20m on 3 days', 'Next'],
+    ['Pokemon Evolutions', 'Next', '0 of 9 owned', 'Each badge: watch 20m on 3 days'],
     ['RuneScape Bones', 'OSRS Hardcore Worlds', 'Watch 59m more, 1 of 60 min done', 'Cannot finish before it ends'],
   ]);
   const watchPills = await popup.$$eval('#unearned-list .dir-row .left-pill', (list) => list.map((p) => [p.textContent, /^Ends /.test(p.title), getComputedStyle(p).backgroundColor]));
@@ -1112,7 +1112,7 @@ try {
   await popup.waitForFunction(() => document.querySelectorAll('#unearned-list .dir-row').length === 1);
   step('Badges not earned yet: watch time, Next, done for today, too late, and the line to close the earning channel');
 
-  const watchLine = () => popup.$eval('#unearned-list .dir-row[data-id="b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"]', (r) => r.querySelectorAll('summary p')[2].textContent);
+  const watchLine = () => popup.$eval('#unearned-list .dir-row[data-id="b7669f9e-c69c-4a9b-a3b2-36266c1bdfc0"]', (r) => r.querySelectorAll('.row-top p')[2].textContent);
   const loginAs = (value) => sw.evaluate((v) => chrome.cookies.set({ url: 'https://www.twitch.tv', name: 'auth-token', value: v, domain: '.twitch.tv', secure: true }), value);
   await sw.evaluate(() => {
     self.__plain = self.__transform;
@@ -1434,7 +1434,7 @@ try {
     ['DOOM: The Dark Ages', 'DOOM: The Dark Ages Badge', 'Subscribe or gift a sub'],
   ], 'Twitch Gaming\'s sub drops, fewest subs then soonest end; Riot\'s, the watch drop and the earned Horde left out; DOOM\'s badge found by name');
   await popup.waitForFunction(() => /Clixmas/.test(document.getElementById('unearned-list').textContent));
-  const eventRows = await popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => ({ name: r.querySelector('.strong').textContent, badge: !!r.querySelector('.art'), src: r.querySelector('summary img')?.getAttribute('src') ?? null })).filter((r) => /Clixmas|Game Awards/.test(r.name)));
+  const eventRows = await popup.$$eval('#unearned-list .dir-row', (list) => list.map((r) => ({ name: r.querySelector('.strong').textContent, badge: !!r.querySelector('.art'), src: r.querySelector('.row-top img')?.getAttribute('src') ?? null })).filter((r) => /Clixmas|Game Awards/.test(r.name)));
   assert.deepEqual(eventRows, [
     { name: 'The Game Awards 2026', badge: false, src: 'https://static-cdn.jtvnw.net/ttv-boxart/e2e-tga-120x160.jpg' },
     { name: 'Clixmas', badge: true, src: 'https://static-cdn.jtvnw.net/badges/v1/0ae5be58-e857-48be-bcba-79237374eee1/3' },
@@ -1589,9 +1589,10 @@ try {
   await fakeLogin();
   const beforeBadges = campaignPageLoads;
   await popup.click('#tab-badges');
-  await popup.waitForFunction(() => /Open a channel in it to see its badges/.test(document.getElementById('unearned-list').textContent));
-  assert.match(await popup.textContent('#unearned-list'), /Pokémon Night Out Campaign/);
-  assert.doesNotMatch(await popup.textContent('#unearned-list'), /Poke Ball/, 'the one reward the list names is not all of it');
+  await popup.waitForFunction(() => /Includes Pokémon Night Out Themed Poke Ball/.test(document.getElementById('unearned-list').textContent));
+  assert.match(await popup.textContent('#unearned-list'), /Pokémon Night Out Campaign/, 'the row keeps the campaign name');
+  assert.doesNotMatch(await popup.textContent('#unearned-list'), /Open a channel in it/, 'no row asks for a visit any more');
+  assert.doesNotMatch(await popup.$eval('#unearned-list .dir-row .strong', (n) => n.textContent), /Poke Ball/, 'the one reward the list names is not the row\'s name: it is not all of it');
   await popup.waitForFunction(() => /^Sitewide list updated \d+s ago$/.test(document.getElementById('unearned-status').textContent), null, { timeout: 15000 });
   assert.equal(campaignPageLoads, beforeBadges + 1, 'opening Badges when stale auto-loads once');
   await popup.screenshot({ path: join(out, '29-badges-sitewide-unseen.png') });

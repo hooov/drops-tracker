@@ -262,8 +262,12 @@ settings, four capped fields, at most 40 groups), the sitewide rows of `director
 ("Cannot finish before it ends") after all the others, again soonest end first (2026-12-10; the kind, and
 the Next row, no longer decide the order: Next is only tagged, still by least slack). A campaign whose watch rewards
 are all proven is left out, even with a sub goal left. A sitewide `unseen` row is also left out when
-`noBadge` is set on it (a signed-out channel answer showed every watch reward is neither a BADGE nor a
-POOL, such as an emote; kept over a Load, 2026-12-10); not shown, or unreadable, it stays listed. Each Load looks a marked campaign up again (the same request limits as any other) and clears the mark when
+`noBadge` is set on it (a signed-out channel answer showed every watch reward is an `EMOTE` or a
+`DIRECT_ENTITLEMENT`; kept over a Load, 2026-12-10); not shown, or unreadable, it stays listed. `limited`
+is set beside it when at least 5 channels of its game were read and none lists the campaign: the row stays,
+says it counts on certain channels only, and has no category link; kept over a Load like `noBadge`
+(2026-12-11). A row with nothing to open (its one badge is its title) is a plain card with no More/Less.
+Each Load looks a marked campaign up again (the same request limits as any other) and clears the mark when
 a readable answer for its game no longer shows it (a badge added later, or the campaign gone from the answer); a failed or unreadable answer neither adds nor clears a mark, and a quiet re-open of the panel does not look it up.
 
 A reward is owned when the owned list names it or its group is in `claimedGroups`; not owned only when
