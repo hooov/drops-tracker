@@ -38,6 +38,7 @@ const LEFT_DROPS_MAX = 20;
 /** Cap on remembered reward campaigns (counting, finished, announced). */
 export const REWARDS_DONE_MAX = 20;
 const NOTIFIED_LEFT_MAX = 50;
+const NOTIFIED_CLAIMS_MAX = 100;
 
 export function emptyState() {
   return {
@@ -770,14 +771,23 @@ export function update(prev, obs, now) {
   if (!Array.isArray(s.timeline)) s.timeline = [];
   if (!s.verdict?.code) s.verdict = { code: 'starting' };
   s.lastPollAt = now;
-  if (obs.accountChanged) forgetAccount(s);
+  if (obs.accountChanged) {
+    forgetAccount(s);
+    s.notifiedClaims = [];
+  }
 
   if (obs.error) {
     const code = obs.error.kind === 'auth' ? 'signed_out' : obs.error.kind === 'api_changed' ? 'api_changed' : 'error';
     s.verdict = { code, message: obs.error.message };
-    if (code === 'signed_out') forgetAccount(s);
+    if (code === 'signed_out') {
+      forgetAccount(s);
+      // NOTE: one signed-out answer can be a stray 401, so the announced claims go only when a second one follows, seen 2026-12-25.
+      if (prev?.verdict?.code === 'signed_out') s.notifiedClaims = [];
+    }
     return s;
   }
+  const claimedInInventory = new Set(obs.campaigns.flatMap((c) => c.timeBasedDrops || []).filter((d) => d.self?.isClaimed === true).map((d) => d.id));
+  s.notifiedClaims = s.notifiedClaims.filter((id) => !claimedInInventory.has(id));
 
   if (s.lastOkAt != null && now - s.lastOkAt > GAP_MS) s.resumeAt = now;
   const firstGoodPoll = s.lastOkAt == null;
@@ -1093,6 +1103,8 @@ export function update(prev, obs, now) {
     // NOTE: since is clamped by resumeAt so a laptop waking is not three minutes of failure, seen 2026-11-22.
     const since = Math.max(s.resumeAt ?? 0, Math.min(...streams.filter((st) => st.channelState === 'unknown').map((st) => st.stateSince ?? now)));
     s.verdict = { code: 'idle', hasStreams: true, limited: true, since, message: 'Cannot check whether your open streams can earn Drops right now.' };
+    // NOTE: lostAt is the warning key of a "Stopped earning" episode; dropping it here notified again after one failed lookup, seen 2026-12-25.
+    s.lostAt = prev?.lostAt ?? null;
   } else if (!candidates.length && streams.some((st) => st.channelState === 'reward')) {
     // NOTE: quiet on purpose; a flat reading here was normal while Twitch counted every minute, seen 2026-11-18.
     const [st] = frontFirst(streams.filter((x) => x.channelState === 'reward'));
@@ -1174,7 +1186,8 @@ export function update(prev, obs, now) {
       s.verdict.message = rewardDoneText(justDone.name);
     }
   } else {
-    const able = candidates.filter((c) => c.ableSince != null);
+    // NOTE: a tab whose lookup failed keeps its ableSince in the clock, else the stall's key moved and notified twice more, seen 2026-12-25.
+    const able = [...candidates, ...streams.filter((st) => st.channelState === 'unknown')].filter((c) => c.ableSince != null);
     const clock = Math.min(...(able.length ? able.map((c) => c.ableSince) : candidates.map((c) => c.since)));
     const since = Math.max(s.lastGainAt ?? 0, s.resumeAt ?? 0, clock);
     const stale = candidates.every(heldOnly) && prev?.verdict?.code !== 'stalled';
@@ -1221,23 +1234,41 @@ export function warning(state, now) {
 
 const rewardDoneText = (name) => `You have earned every watch reward in ${name || 'this reward campaign'}.`;
 
-/** Things worth interrupting for, once each. Mutates next to record them. */
-export function events(prev, next, now) {
-  const out = [];
-  const w = warning(next, now);
-  if (w && w.key !== prev?.notifiedWarning) out.push({ type: 'warning', title: w.title, message: w.message });
-  // NOTE: waiting keeps the old key; forgetting it while a background badge's warning was still true notified twice, seen 2026-11-22.
-  next.notifiedWarning = w ? w.key : next.verdict?.code === 'waiting' ? prev?.notifiedWarning ?? null : null;
-  const seen = new Set(prev?.notifiedClaims || []);
+function claimEvents(next, out) {
+  // NOTE: read from next, not prev: update() empties it there on an account change, seen 2026-12-25.
+  const told = new Set(next.notifiedClaims || []);
+  const current = new Set();
   for (const u of next.unclaimed) {
+    if (!u.campaignActive) continue;
+    current.add(u.id);
     // NOTE: Twitch's inventory shows "Connect", not "Claim", until the game account is connected (all 13 waiting rewards), seen 2026-11-19.
-    if (u.campaignActive && !seen.has(u.id)) {
+    if (!told.has(u.id)) {
       out.push(u.needsConnect
         ? { type: 'claim', title: 'Drop earned', message: `${u.name} is earned. Twitch asks you to connect your game account before you can claim it.` }
         : { type: 'claim', title: 'Drop ready to claim', message: `${u.name} is ready to claim.` });
     }
   }
-  next.notifiedClaims = next.unclaimed.filter((u) => u.campaignActive).map((u) => u.id);
+  // NOTE: a reward drop leaves the list with a failed lookup or a closed tab, so being absent forgets nothing, seen 2026-12-25.
+  const over = new Set([
+    ...[...(next.active || []), ...(next.resting || [])].map((d) => d.id),
+    ...(next.rewardInv?.groups || []).filter((g) => g.status === 'CLAIMED').map((g) => g.id),
+  ]);
+  const away = [...told].filter((id) => !current.has(id) && !over.has(id));
+  // NOTE: bound: NOTIFIED_CLAIMS_MAX, newest kept, never cutting one listed now (it would repeat every poll), seen 2026-12-25.
+  next.notifiedClaims = [...away, ...current].slice(-Math.max(NOTIFIED_CLAIMS_MAX, current.size));
+}
+
+/** Things worth interrupting for, once each. Mutates next to record them. */
+export function events(prev, next, now) {
+  const out = [];
+  const w = warning(next, now);
+  if (w && w.key !== prev?.notifiedWarning) out.push({ type: 'warning', title: w.title, message: w.message });
+  const v = next.verdict;
+  // NOTE: a check that could not tell keeps the old key; forgetting it while a background badge's warning was still true notified twice, seen 2026-11-22.
+  const unsure = v?.code === 'waiting' || v?.code === 'error' || (v?.limited && v.since != null && now - v.since < GAP_MS);
+  next.notifiedWarning = w ? w.key : unsure ? prev?.notifiedWarning ?? null : null;
+  // NOTE: a failed check keeps the last lists, which may be another account's, so it announces no claim, seen 2026-12-25.
+  if (!['error', 'signed_out', 'api_changed'].includes(v?.code)) claimEvents(next, out);
   const told = new Set(prev?.notifiedUnplaced || []);
   const unplaced = next.unplacedBadges || [];
   for (const u of unplaced) {
