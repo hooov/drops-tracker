@@ -64,7 +64,11 @@ may carry: `VERDICT_CODES` in states.js. A field not listed for a code is left o
   tab's own. Before 2026-11-22 a background tab past its grace put its "may need your game
   account linked" on every channel opened after it. The warning key is the same whichever tab is
   named, and `events()` keeps the notified key through a `waiting` verdict, so a tab opened in
-  front of a warning badge tab does not bring its notification back.
+  front of a warning badge tab does not bring its notification back. It keeps it the same way
+  through an `error` verdict and a failed channel lookup, both inside `GAP_MS`, so one failed
+  check does not end the episode. While the key is kept with no warning to show, the on-page pill
+  is hidden rather than removed, so a dismissed pill stays dismissed (seen 2026-12-25: each came
+  back after a single failed poll).
 
 `wasted` (`wastedCredit()`): the session's drop rose this poll but is already earned, or cannot
 finish before its campaign ends, while the credited channel is open here. A quiet poll keeps the
@@ -208,6 +212,12 @@ ago as finished now, and more minutes as rising (replayed 2026-11-24). A new sig
 loses them too, and can hear "Badge Drops Tracker cannot show" a second time after a sign-out. The
 notified IDs (`notifiedLeft`, `notifiedRewards`) are kept, so the new account gets no notification for one
 the last account was told about; its headline still shows.
+
+`state.notifiedClaims` (`claimEvents()`): drops announced as ready to claim. A reward drop leaves
+`unclaimed` with a failed channel lookup or a closed tab, so an ID is forgotten only when it shows
+in `active` or `resting` again, the reward inventory reads its group `CLAIMED`, or `forgetAccount()`
+runs. At most 100 absent ones, newest kept. An `error`, `signed_out` or `api_changed` poll holds
+the last lists, so it announces no claim.
 
 ## 5. Player state
 `stream.playerState`, from `classifyPlayer()`: asleep (tab discarded or frozen by the browser),

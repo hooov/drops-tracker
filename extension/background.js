@@ -43,10 +43,15 @@ function readPlayer() {
   };
 }
 
-function paintPill(w) {
+function paintPill(w, sameEpisode) {
   const ID = 'drops-tracker-pill';
   let host = document.getElementById(ID);
-  if (!w) { host?.remove(); return; }
+  if (!w) {
+    // NOTE: removing it forgets a dismissal, so it is only hidden until the episode ends, seen 2026-12-25.
+    if (sameEpisode) host?.style.setProperty('display', 'none');
+    else host?.remove();
+    return;
+  }
   if (!host) {
     host = document.createElement('div');
     host.id = ID;
@@ -77,11 +82,11 @@ function paintPill(w) {
   host.style.display = host.dataset.dismissed === w.key ? 'none' : '';
 }
 
-async function paintWarnings(prevWarning, nextWarning) {
+async function paintWarnings(prevWarning, nextWarning, notifiedKey) {
   if (!prevWarning && !nextWarning) return;
   const tabs = (await chrome.tabs.query({ url: TWITCH_TABS })).slice(0, MAX_TABS);
   await Promise.all(tabs.filter((t) => !t.discarded && !t.frozen).map((t) => limit(
-    chrome.scripting.executeScript({ target: { tabId: t.id }, func: paintPill, args: [nextWarning] }),
+    chrome.scripting.executeScript({ target: { tabId: t.id }, func: paintPill, args: [nextWarning, !!notifiedKey] }),
     INJECT_TIMEOUT_MS,
     'Tab did not answer',
   ).catch(() => {})));
@@ -425,7 +430,7 @@ async function pollOnce() {
   await paintBadge(next, prefs);
   // WARNING: before anything slow: saving above has already marked these as sent, seen 2026-11-07
   evs.filter((e) => notifiable(e, prefs)).forEach(notify);
-  await paintWarnings(prev?.notifiedWarning, warning(next, now));
+  await paintWarnings(prev?.notifiedWarning, warning(next, now), next.notifiedWarning);
   await refreshDropsPages(now).catch(() => {});
   await autoReloadHung(next, now).catch(() => {});
   return next;

@@ -623,3 +623,95 @@ test('"connect first" needs a link page as well as the not-connected flag', () =
   assert.equal(summarize(earned('https://example.com/link'), now).unclaimed[0].needsConnect, true);
   assert.equal(summarize(earned(null), now).unclaimed[0].needsConnect, false);
 });
+
+function announcer() {
+  let s;
+  let i = 0;
+  const poll = (observed) => {
+    const now = T0 + i * MIN;
+    const next = update(s, typeof observed === 'function' ? observed(i++) : (i++, observed), now);
+    const fired = events(s, next, now);
+    s = next;
+    return { s, fired };
+  };
+  return poll;
+}
+
+const offlineError = { error: { kind: 'network', message: 'Failed to fetch' } };
+const unreadable = ({ login }) => ({ login, unknown: true });
+const watching = (poll, minutes, channel) => poll((i) => obs(minutes, [stream(1, channel, 100 + i * 60)]));
+const warningsIn = (runs) => runs.flatMap((r) => r.fired).filter((e) => e.type === 'warning').map((e) => e.title);
+
+test('one failed check during a stall does not repeat the notification', () => {
+  const poll = announcer();
+  const runs = [195, 196, 196, 196, 196, 196].map((m) => watching(poll, m, alpha));
+  assert.equal(runs.at(-1).s.verdict.code, 'stalled');
+  runs.push(poll(offlineError), watching(poll, 196, alpha));
+  assert.equal(runs.at(-1).s.verdict.code, 'stalled');
+  assert.deepEqual(warningsIn(runs), ['Drops not counting']);
+});
+
+test('one failed check while "Stopped earning" shows does not repeat the notification', () => {
+  const noLongerDrops = { ...alpha, campaigns: [] };
+  const poll = announcer();
+  const runs = [195, 196, 197].map((m) => watching(poll, m, alpha));
+  for (let i = 0; i < 3; i++) runs.push(watching(poll, 197, noLongerDrops));
+  assert.equal(runs.at(-1).s.verdict.lost, true);
+  runs.push(poll(offlineError), watching(poll, 197, noLongerDrops));
+  assert.equal(runs.at(-1).s.verdict.lost, true);
+  assert.deepEqual(warningsIn(runs), ['Stopped earning Drops']);
+});
+
+test('failed channel lookups during a stall do not repeat the notification', () => {
+  const poll = announcer();
+  const runs = [195, 196, 196, 196, 196, 196].map((m) => watching(poll, m, alpha));
+  runs.push(watching(poll, 196, unreadable(alpha)), watching(poll, 196, unreadable(alpha)));
+  assert.equal(runs.at(-1).s.verdict.limited, true);
+  runs.push(watching(poll, 196, alpha));
+  assert.equal(runs.at(-1).s.verdict.code, 'stalled');
+  assert.deepEqual(warningsIn(runs), ['Drops not counting']);
+});
+
+const chestChannel = {
+  id: '10000003',
+  login: 'echo',
+  displayName: 'Echo',
+  live: true,
+  campaigns: [{ id: 'chest-campaign', name: 'Chest Week', rewardCampaign: true, game: 'Chess', benefitIds: ['chest-benefit'], watchDrops: [{ id: 'chest', name: 'Chest', required: 60, benefitIds: ['chest-benefit'] }] }],
+};
+const chestGroup = (status) => ({ campaignId: 'chest-campaign', id: 'chest', badge: false, required: 60, minutes: 60, status, earned: false, preconditionsMet: true, repeatTimes: null, grants: 0, windowEnd: null, nextEligibleAt: null });
+const chestPoll = (channels, status = 'CLAIMABLE') => ({ campaigns: [], rewards: { ids: [], complete: true }, session: null, rewardGroups: [chestGroup(status)], streams: channels.map((c) => stream(1, c, 100)) });
+const claimsIn = (runs) => runs.map((r) => r.fired.filter((e) => e.type === 'claim').length);
+
+test('a reward to claim is announced once, through a failed lookup and a closed tab', () => {
+  const poll = announcer();
+  const runs = [[chestChannel], [chestChannel], [unreadable(chestChannel)], [chestChannel], [], [chestChannel]].map((channels) => poll(chestPoll(channels)));
+  assert.deepEqual(runs.map((r) => r.s.unclaimed.length), [1, 1, 0, 1, 0, 1]);
+  assert.deepEqual(claimsIn(runs), [1, 0, 0, 0, 0, 0]);
+});
+
+test('a reward read as claimed and claimable again is announced again', () => {
+  const poll = announcer();
+  const runs = ['CLAIMABLE', 'CLAIMED', 'CLAIMABLE'].map((status) => poll(chestPoll([chestChannel], status)));
+  assert.deepEqual(claimsIn(runs), [1, 0, 1]);
+});
+
+test('a repeating drop seen being earned again is announced again when it is ready', () => {
+  const earned = campaigns(240);
+  earned[1].timeBasedDrops[0].self.dropInstanceID = 'inst';
+  const poll = announcer();
+  const answer = (list) => poll({ campaigns: list, rewardIds: [], session: null, streams: [] });
+  const runs = [answer(earned), answer([]), answer(earned), answer(campaigns(0)), answer(earned)];
+  assert.deepEqual(runs[3].s.active.map((d) => d.id), [POUCH]);
+  assert.deepEqual(claimsIn(runs), [1, 0, 0, 0, 1]);
+});
+
+test('another account is told about its own claim; a failed or signed-out check announces nothing old', () => {
+  for (const kind of ['network', 'auth']) {
+    const poll = announcer();
+    const first = poll(chestPoll([chestChannel]));
+    const failed = poll({ error: { kind, message: 'x' }, accountChanged: true });
+    const theirs = poll({ ...chestPoll([chestChannel]), accountChanged: true });
+    assert.deepEqual(claimsIn([first, failed, theirs]), [1, 0, 1], kind);
+  }
+});

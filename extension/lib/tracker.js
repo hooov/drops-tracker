@@ -38,6 +38,7 @@ const LEFT_DROPS_MAX = 20;
 /** Cap on remembered reward campaigns (counting, finished, announced). */
 export const REWARDS_DONE_MAX = 20;
 const NOTIFIED_LEFT_MAX = 50;
+const NOTIFIED_CLAIMS_MAX = 100;
 
 export function emptyState() {
   return {
@@ -762,6 +763,7 @@ function forgetAccount(s) {
   s.rewardsDone = [];
   s.unplacedBadges = [];
   s.repeats = {};
+  s.notifiedClaims = [];
 }
 
 /** (previous state, observation, time) -> next state; obs is `{ error }` or `{ campaigns, rewards, session, streams }`. */
@@ -1221,23 +1223,41 @@ export function warning(state, now) {
 
 const rewardDoneText = (name) => `You have earned every watch reward in ${name || 'this reward campaign'}.`;
 
-/** Things worth interrupting for, once each. Mutates next to record them. */
-export function events(prev, next, now) {
-  const out = [];
-  const w = warning(next, now);
-  if (w && w.key !== prev?.notifiedWarning) out.push({ type: 'warning', title: w.title, message: w.message });
-  // NOTE: waiting keeps the old key; forgetting it while a background badge's warning was still true notified twice, seen 2026-11-22.
-  next.notifiedWarning = w ? w.key : next.verdict?.code === 'waiting' ? prev?.notifiedWarning ?? null : null;
-  const seen = new Set(prev?.notifiedClaims || []);
+function claimEvents(next, out) {
+  // NOTE: read from next, not prev: forgetAccount empties it there, seen 2026-12-25.
+  const told = new Set(next.notifiedClaims || []);
+  const current = new Set();
   for (const u of next.unclaimed) {
+    if (!u.campaignActive) continue;
+    current.add(u.id);
     // NOTE: Twitch's inventory shows "Connect", not "Claim", until the game account is connected (all 13 waiting rewards), seen 2026-11-19.
-    if (u.campaignActive && !seen.has(u.id)) {
+    if (!told.has(u.id)) {
       out.push(u.needsConnect
         ? { type: 'claim', title: 'Drop earned', message: `${u.name} is earned. Twitch asks you to connect your game account before you can claim it.` }
         : { type: 'claim', title: 'Drop ready to claim', message: `${u.name} is ready to claim.` });
     }
   }
-  next.notifiedClaims = next.unclaimed.filter((u) => u.campaignActive).map((u) => u.id);
+  // NOTE: a reward drop leaves the list with a failed lookup or a closed tab, so being absent forgets nothing, seen 2026-12-25.
+  const over = new Set([
+    ...[...(next.active || []), ...(next.resting || [])].map((d) => d.id),
+    ...(next.rewardInv?.groups || []).filter((g) => g.status === 'CLAIMED').map((g) => g.id),
+  ]);
+  const away = [...told].filter((id) => !current.has(id) && !over.has(id));
+  // NOTE: bound: NOTIFIED_CLAIMS_MAX, newest kept, never cutting one listed now (it would repeat every poll), seen 2026-12-25.
+  next.notifiedClaims = [...away, ...current].slice(-Math.max(NOTIFIED_CLAIMS_MAX, current.size));
+}
+
+/** Things worth interrupting for, once each. Mutates next to record them. */
+export function events(prev, next, now) {
+  const out = [];
+  const w = warning(next, now);
+  if (w && w.key !== prev?.notifiedWarning) out.push({ type: 'warning', title: w.title, message: w.message });
+  const v = next.verdict;
+  // NOTE: a check that could not tell keeps the old key; forgetting it while a background badge's warning was still true notified twice, seen 2026-11-22.
+  const unsure = v?.code === 'waiting' || v?.code === 'error' || (v?.limited && v.since != null && now - v.since < GAP_MS);
+  next.notifiedWarning = w ? w.key : unsure ? prev?.notifiedWarning ?? null : null;
+  // NOTE: a failed check keeps the last lists, which may be another account's, so it announces no claim, seen 2026-12-25.
+  if (!['error', 'signed_out', 'api_changed'].includes(v?.code)) claimEvents(next, out);
   const told = new Set(prev?.notifiedUnplaced || []);
   const unplaced = next.unplacedBadges || [];
   for (const u of unplaced) {
