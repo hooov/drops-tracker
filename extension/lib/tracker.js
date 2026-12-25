@@ -763,7 +763,6 @@ function forgetAccount(s) {
   s.rewardsDone = [];
   s.unplacedBadges = [];
   s.repeats = {};
-  s.notifiedClaims = [];
 }
 
 /** (previous state, observation, time) -> next state; obs is `{ error }` or `{ campaigns, rewards, session, streams }`. */
@@ -772,14 +771,23 @@ export function update(prev, obs, now) {
   if (!Array.isArray(s.timeline)) s.timeline = [];
   if (!s.verdict?.code) s.verdict = { code: 'starting' };
   s.lastPollAt = now;
-  if (obs.accountChanged) forgetAccount(s);
+  if (obs.accountChanged) {
+    forgetAccount(s);
+    s.notifiedClaims = [];
+  }
 
   if (obs.error) {
     const code = obs.error.kind === 'auth' ? 'signed_out' : obs.error.kind === 'api_changed' ? 'api_changed' : 'error';
     s.verdict = { code, message: obs.error.message };
-    if (code === 'signed_out') forgetAccount(s);
+    if (code === 'signed_out') {
+      forgetAccount(s);
+      // NOTE: one signed-out answer can be a stray 401, so the announced claims go only when a second one follows, seen 2026-12-25.
+      if (prev?.verdict?.code === 'signed_out') s.notifiedClaims = [];
+    }
     return s;
   }
+  const claimedInInventory = new Set(obs.campaigns.flatMap((c) => c.timeBasedDrops || []).filter((d) => d.self?.isClaimed === true).map((d) => d.id));
+  s.notifiedClaims = s.notifiedClaims.filter((id) => !claimedInInventory.has(id));
 
   if (s.lastOkAt != null && now - s.lastOkAt > GAP_MS) s.resumeAt = now;
   const firstGoodPoll = s.lastOkAt == null;
@@ -1095,6 +1103,8 @@ export function update(prev, obs, now) {
     // NOTE: since is clamped by resumeAt so a laptop waking is not three minutes of failure, seen 2026-11-22.
     const since = Math.max(s.resumeAt ?? 0, Math.min(...streams.filter((st) => st.channelState === 'unknown').map((st) => st.stateSince ?? now)));
     s.verdict = { code: 'idle', hasStreams: true, limited: true, since, message: 'Cannot check whether your open streams can earn Drops right now.' };
+    // NOTE: lostAt is the warning key of a "Stopped earning" episode; dropping it here notified again after one failed lookup, seen 2026-12-25.
+    s.lostAt = prev?.lostAt ?? null;
   } else if (!candidates.length && streams.some((st) => st.channelState === 'reward')) {
     // NOTE: quiet on purpose; a flat reading here was normal while Twitch counted every minute, seen 2026-11-18.
     const [st] = frontFirst(streams.filter((x) => x.channelState === 'reward'));
@@ -1176,7 +1186,8 @@ export function update(prev, obs, now) {
       s.verdict.message = rewardDoneText(justDone.name);
     }
   } else {
-    const able = candidates.filter((c) => c.ableSince != null);
+    // NOTE: a tab whose lookup failed keeps its ableSince in the clock, else the stall's key moved and notified twice more, seen 2026-12-25.
+    const able = [...candidates, ...streams.filter((st) => st.channelState === 'unknown')].filter((c) => c.ableSince != null);
     const clock = Math.min(...(able.length ? able.map((c) => c.ableSince) : candidates.map((c) => c.since)));
     const since = Math.max(s.lastGainAt ?? 0, s.resumeAt ?? 0, clock);
     const stale = candidates.every(heldOnly) && prev?.verdict?.code !== 'stalled';
@@ -1224,7 +1235,7 @@ export function warning(state, now) {
 const rewardDoneText = (name) => `You have earned every watch reward in ${name || 'this reward campaign'}.`;
 
 function claimEvents(next, out) {
-  // NOTE: read from next, not prev: forgetAccount empties it there, seen 2026-12-25.
+  // NOTE: read from next, not prev: update() empties it there on an account change, seen 2026-12-25.
   const told = new Set(next.notifiedClaims || []);
   const current = new Set();
   for (const u of next.unclaimed) {

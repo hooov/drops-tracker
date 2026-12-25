@@ -706,6 +706,62 @@ test('a repeating drop seen being earned again is announced again when it is rea
   assert.deepEqual(claimsIn(runs), [1, 0, 0, 0, 1]);
 });
 
+test('one spurious signed-out answer does not repeat the claim notification', () => {
+  const signedOut = { error: { kind: 'auth', message: 'x' } };
+  const earned = campaigns(240);
+  earned[1].timeBasedDrops[0].self.dropInstanceID = 'inst';
+  for (const ready of [chestPoll([chestChannel]), { campaigns: earned, rewardIds: [], session: null, streams: [] }]) {
+    const poll = announcer();
+    const runs = [ready, signedOut, ready].map((observed) => poll(observed));
+    assert.deepEqual(claimsIn(runs), [1, 0, 0]);
+  }
+});
+
+test('a sign-out that lasts, or a switch seen after one, announces the claim to whoever signs in', () => {
+  const signedOut = { error: { kind: 'auth', message: 'x' } };
+  const ready = chestPoll([chestChannel]);
+  const lasting = announcer();
+  assert.deepEqual(claimsIn([ready, signedOut, signedOut, ready].map((observed) => lasting(observed))), [1, 0, 0, 1]);
+  const switched = announcer();
+  assert.deepEqual(claimsIn([ready, signedOut, { ...ready, accountChanged: true }].map((observed) => switched(observed))), [1, 0, 1]);
+});
+
+test('one failed channel lookup while "Stopped earning" shows keeps the episode', () => {
+  const noLongerDrops = { ...alpha, campaigns: [] };
+  const poll = announcer();
+  const runs = [195, 196, 197].map((m) => watching(poll, m, alpha));
+  for (let i = 0; i < 3; i++) runs.push(watching(poll, 197, noLongerDrops));
+  const { lostAt } = runs.at(-1).s;
+  runs.push(watching(poll, 197, unreadable(alpha)), watching(poll, 197, noLongerDrops));
+  assert.deepEqual(warningsIn(runs), ['Stopped earning Drops']);
+  assert.equal(runs.at(-1).s.lostAt, lostAt);
+  runs.push(watching(poll, 198, alpha));
+  for (let i = 0; i < 3; i++) runs.push(watching(poll, 198, noLongerDrops));
+  assert.deepEqual(warningsIn(runs), ['Stopped earning Drops', 'Stopped earning Drops']);
+});
+
+test('one failed lookup on the older of two stalled tabs does not repeat the notification', () => {
+  const delta = { ...alpha, id: '10000004', login: 'delta', displayName: 'Delta' };
+  const poll = announcer();
+  const both = (first) => poll((i) => obs(196, [stream(1, first, 100 + i * 60), stream(2, delta, 200 + i * 60)]));
+  const runs = [195, 196].map((m) => watching(poll, m, alpha));
+  for (let i = 0; i < 6; i++) runs.push(both(alpha));
+  assert.equal(runs.at(-1).s.verdict.code, 'stalled');
+  runs.push(both(unreadable(alpha)), both(alpha));
+  assert.equal(runs.at(-1).s.verdict.code, 'stalled');
+  assert.deepEqual(warningsIn(runs), ['Drops not counting']);
+});
+
+test('an inventory drop read as claimed is announced again when it is next ready', () => {
+  const ready = campaigns(240);
+  ready[1].timeBasedDrops[0].self.dropInstanceID = 'inst';
+  const claimed = campaigns(240);
+  claimed[1].timeBasedDrops[0].self.isClaimed = true;
+  const poll = announcer();
+  const runs = [ready, claimed, ready].map((list) => poll({ campaigns: list, rewardIds: [], session: null, streams: [] }));
+  assert.deepEqual(claimsIn(runs), [1, 0, 1]);
+});
+
 test('another account is told about its own claim; a failed or signed-out check announces nothing old', () => {
   for (const kind of ['network', 'auth']) {
     const poll = announcer();

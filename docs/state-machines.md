@@ -66,7 +66,9 @@ may carry: `VERDICT_CODES` in states.js. A field not listed for a code is left o
   named, and `events()` keeps the notified key through a `waiting` verdict, so a tab opened in
   front of a warning badge tab does not bring its notification back. It keeps it the same way
   through an `error` verdict and a failed channel lookup, both inside `GAP_MS`, so one failed
-  check does not end the episode. While the key is kept with no warning to show, the on-page pill
+  check does not end the episode. The keys themselves hold too: a failed lookup keeps `lostAt`, and
+  a tab whose lookup failed keeps its `ableSince` in the hang clock. While the key is kept with no
+  warning to show, the on-page pill
   is hidden rather than removed, so a dismissed pill stays dismissed (seen 2026-12-25: each came
   back after a single failed poll).
 
@@ -215,9 +217,11 @@ the last account was told about; its headline still shows.
 
 `state.notifiedClaims` (`claimEvents()`): drops announced as ready to claim. A reward drop leaves
 `unclaimed` with a failed channel lookup or a closed tab, so an ID is forgotten only when it shows
-in `active` or `resting` again, the reward inventory reads its group `CLAIMED`, or `forgetAccount()`
-runs. At most 100 absent ones, newest kept. An `error`, `signed_out` or `api_changed` poll holds
-the last lists, so it announces no claim.
+in `active` or `resting` again, Inventory reads it `isClaimed`, the reward inventory reads its group
+`CLAIMED`, the account changes (`obs.accountChanged`), or a second `signed_out` poll follows the
+first. One signed-out answer keeps the IDs, though `forgetAccount()` runs: a stray 401 announced
+every waiting claim again. At most 100 absent ones, newest kept. An `error`, `signed_out` or
+`api_changed` poll holds the last lists, so it announces no claim.
 
 ## 5. Player state
 `stream.playerState`, from `classifyPlayer()`: asleep (tab discarded or frozen by the browser),
